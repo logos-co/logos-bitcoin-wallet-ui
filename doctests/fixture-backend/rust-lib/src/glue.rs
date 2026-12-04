@@ -157,7 +157,7 @@ pub struct BitcoinWalletBackendModuleImpl {
     ticker: Mutex<Option<JoinHandle<()>>>,
 }
 
-/// The custodian gate the real backend keeps: the wallet app is its default custodian.
+/// The custodian gate the real backend keeps: the wallet app's backend is its default custodian.
 fn custodian() -> bool {
     matches!(logos_rust_sdk::current_caller(), LogosCaller::Module { ref name, .. } if name == sim::APP)
 }

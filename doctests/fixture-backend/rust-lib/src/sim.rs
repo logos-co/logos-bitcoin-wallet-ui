@@ -19,7 +19,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-pub const APP: &str = "bitcoin_wallet_ui";
+/// The wallet app's backend, the core module the real backend's gate admits as its default custodian.
+pub const APP: &str = "bitcoin_wallet_ui_backend";
 /// Amounts, in satoshis, that pick a send's fate; any other amount is approved and sent.
 pub const REJECTED_SAT: u64 = 20_000;
 pub const EXPIRED_SAT: u64 = 30_000;

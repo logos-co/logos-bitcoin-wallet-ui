@@ -315,6 +315,18 @@ backend's `feat/receive-address-labels` generates them, ahead of the backend's r
 the `accounts_changed` event; only public identity fields are copied into the view's account roster.
 This copy is logos-signer-manager-module cd661b5's `nix build .#lidl` (#11, roster).
 
+## Backend
+
+The backend (`BitcoinWalletUiBackend`, `src/bitcoin_wallet_ui.rep`) runs as the core module
+`bitcoin_wallet_ui_backend` (`"backend": "module"`), loaded when the app opens and callable only by
+its view. It keeps nothing on disk: the wallets, sends and source settings are
+`bitcoin_wallet_backend`'s, the accounts `signer_manager_module`'s.
+
+`bitcoin_wallet_backend` lets only its custodians switch networks, open and close wallets, change
+sources and rebroadcast, and knows them by caller name. Its release after 0.2.0 admits this
+backend, `bitcoin_wallet_ui_backend`, by default; 0.2.0 knows only `bitcoin_wallet_ui`, the name
+this backend had in ui-host, and refuses those calls (`not authorized`). Reads still work.
+
 ## Intents
 
 The app **uses** `evm.accounts.manage` (Keystore account management), `wallets.unlock` (the Signer
@@ -322,10 +334,31 @@ app: unlock a wallet, allow an open), `evm.signing.approve` (the signer app), `t
 Tor app) and `bitcoin.node.configure` (the Bitcoin Node app). Their answers are advisory: `wallet_status` and
 `send_status` settle what happened. `unavailable` is shown with what to do by hand.
 
+The view asks for them on Basecamp's QML intent path (`logos.request`), the one their released
+providers answer on. Through `intents_module` each path sees only its own providers, so an ask
+moves to the backend once its provider answers there in a release.
+
+## UI tests
+
+`nix run .#ui-tests` runs `tests/*.mjs` in Basecamp's standalone mode, beside the doctests'
+stand-ins for `bitcoin_wallet_backend` and `signer_manager_module` (the app's dependencies are
+contracts, so nothing else would install them). `LOGOS_BASECAMP_DEV=<logos-basecamp-dev>` skips
+building Basecamp.
+
+- `backend-module.mjs`: the backend loads as a core module restricted to the app, reaches both
+  modules, the view's intents still go out on the QML path, and `bitcoin_wallet_backend` takes
+  the app's custodian calls (the stand-in keeps the real backend's gate).
+- `narrow-width.mjs`: at a phone's width the screens before a wallet opens fit, the Network sheet
+  and the account dropdown are bottom sheets, and widened again nothing is; a choice answers taps
+  on itself, not on the rest of its line.
+- `narrow-width-open.mjs`: the same with a wallet open, every tab, banner and sheet. It opens one
+  first, which takes the custodian calls.
+
 ## Checks
 
 ```bash
 nix build .#lgx
+nix run .#ui-tests                                                             # tests/*.mjs, in Basecamp
 qmllint -I <qt qml> -I <logos-design-system>/src/qml -W 0 --unqualified disable qml/*.qml
 QT_QPA_PLATFORM=offscreen qml -I <qt qml> -I <logos-design-system>/src/qml ci/construct.qml   # VIEW-READY
 QT_QPA_PLATFORM=offscreen qml -I <qt qml> -I <logos-design-system>/src/qml ci/states.qml      # STATES-OK
@@ -334,6 +367,9 @@ SPECS=basecamp-e2e OUT=/a/big/disk doctests/run.sh                             #
 SPECS=basecamp-e2e-kyoto OUT=/a/big/disk2 doctests/run.sh                      # ...with Kyoto deciding the chain
 SPECS=basecamp-e2e-node OUT=/a/big/disk3 doctests/run.sh                       # ...with the local node
 ```
+
+CI runs the three QML checks twice: against the design system Basecamp master ships, and against
+Basecamp 0.4.0's (b632215), the oldest Basecamp the view supports.
 
 `ci/states.qml` drives the pure sync, send and activity functions through every state a live
 wallet will not hold on demand, then renders the view against a fake backend; that includes the
