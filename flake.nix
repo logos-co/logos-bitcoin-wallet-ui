@@ -31,7 +31,9 @@
         in apps // {
           ui-tests = {
             type = "app";
+            # tests/narrow-width-open.mjs opens a wallet first: more than the default 120 s a file.
             program = "${pkgs.writeShellScript "bitcoin-wallet-ui-tests" ''
+              export LOGOS_TEST_TIMEOUT="''${LOGOS_TEST_TIMEOUT:-300}"
               exec ${apps.ui-tests.program} \
                 --module ${backendFixture.packages.${system}.install} \
                 --module ${managerFixture.packages.${system}.install} "$@"
