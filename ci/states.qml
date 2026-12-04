@@ -388,7 +388,7 @@ Item {
             [{ state: "failed", error: "expired: nobody acknowledged the approval within 60 s; request the send again" }, "expired", "Nobody approved it within 60 s", 0],
             [{ state: "failed", errorCode: "rejected", error: "anything" }, "rejected", "Rejected in the signer app", 0],
             [{ state: "failed", error: "rejected: the person declined in the signer app" }, "rejected", "Rejected in the signer app", 0],
-            [{ state: "cancelled", errorCode: "cancelled", error: "cancelled by bitcoin_wallet_ui" }, "cancelled", "Cancelled", 0],
+            [{ state: "cancelled", errorCode: "cancelled", error: "cancelled by bitcoin_wallet_ui_backend" }, "cancelled", "Cancelled", 0],
             [{ state: "failed", errorCode: "insufficient_funds", error: "x" }, "failed", "Not enough confirmed bitcoin for this and its fee", 0],
             [{ state: "failed", errorCode: "no_route", error: "no source is enabled for broadcast" }, "failed", "No source can broadcast it", 0],
             [{ state: "failed", errorCode: "refused", error: "electrum-0 refused the transaction: min relay fee not met" }, "failed", "A source refused the transaction", 0],
@@ -943,7 +943,7 @@ Item {
             find(view.item, "approveInSignerButton", 0).clicked()
             expect("request", fake.last("requestSend"), ["requestSend", JSON.stringify({ recipients: [{ address: "bcrt1qrecipient", amountSat: "60000" }], feeRate: 6 })])
             fake.sendRequestId = "s1"
-            fake.sendStatusJson = JSON.stringify({ requestId: "s1", kind: "send", state: "awaiting_approval", requester: "bitcoin_wallet_ui",
+            fake.sendStatusJson = JSON.stringify({ requestId: "s1", kind: "send", state: "awaiting_approval", requester: "bitcoin_wallet_ui_backend",
                 approvalHandle: "smh_1", approval: "offered",
                 summary: { recipients: [{ address: "bcrt1qrecipient", amountSat: "60000" }], change: [{ address: "bcrt1qchange", amountSat: "400" }],
                            inputs: 1, inputSat: "61000", feeSat: "600", feeRate: 6, vsize: 141, totalSat: "60600",
@@ -951,6 +951,8 @@ Item {
         },
         function (v) {
             var asked = logos.requests.filter(function (q) { return q.intent === "evm.signing.approve" })
+            // The backend asks for the app's sends, so its name is the app's own.
+            expect("its own send", v.ownSend, true)
             expect("signer intent", asked.length === 1 ? asked[0].params.handle : asked.length, "smh_1")
             expect("lane", prop("sendStageLane", "currentIndex"), 1)
             expect("headline", prop("sendHeadline", "text"), "Approve it in the signer app")
@@ -958,7 +960,7 @@ Item {
             expect("change warning", shown("changeTooSmallNotice"), true)
             expect("cancel offered", shown("cancelSendButton"), true)
             logos.lastCallback({ ok: false, error: "unavailable" })
-            fake.sendStatusJson = JSON.stringify({ requestId: "s1", kind: "send", state: "failed", errorCode: "expired", requester: "bitcoin_wallet_ui",
+            fake.sendStatusJson = JSON.stringify({ requestId: "s1", kind: "send", state: "failed", errorCode: "expired", requester: "bitcoin_wallet_ui_backend",
                 error: "expired: nobody acknowledged the approval within 60 s; request the send again", summary: { recipients: [], change: [] } })
         },
         function (v) {
@@ -969,7 +971,7 @@ Item {
             expect("asked again", fake.count("requestSend"), 2)
             expect("same request", fake.last("requestSend")[1], JSON.stringify({ recipients: [{ address: "bcrt1qrecipient", amountSat: "60000" }], feeRate: 6 }))
             fake.sendRequestId = "s2"
-            fake.sendStatusJson = JSON.stringify({ requestId: "s2", kind: "send", state: "unknown", requester: "bitcoin_wallet_ui", txid: "dd".repeat(32),
+            fake.sendStatusJson = JSON.stringify({ requestId: "s2", kind: "send", state: "unknown", requester: "bitcoin_wallet_ui_backend", txid: "dd".repeat(32),
                 broadcast: "unknown", via: "electrum.example", error: "the transaction may have left", offer: ["rebroadcast", "request_fee_bump", "abandon_send"] })
         },
         function (v) {
@@ -989,17 +991,18 @@ Item {
             find(view.item, "confirmForgetButton", 0).clicked()
             expect("forgotten", fake.last("abandonSend"), ["abandonSend", "dd".repeat(32)])
             // The send stays unknown, abandoned, and offers nothing more.
-            fake.sendStatusJson = JSON.stringify({ requestId: "s2", kind: "send", state: "unknown", abandoned: true, offer: [], requester: "bitcoin_wallet_ui",
+            fake.sendStatusJson = JSON.stringify({ requestId: "s2", kind: "send", state: "unknown", abandoned: true, offer: [], requester: "bitcoin_wallet_ui_backend",
                 txid: "dd".repeat(32), broadcast: "unknown", error: "the transaction may have left" })
         },
         function (v) {
+            expect("the app's own send", v.ownSend, true)
             expect("forgotten headline", prop("sendHeadline", "text"), "Forgotten")
             expect("forget note", prop("forgetNote", "text"), "Abandoned: its coins are free to spend again.")
             expect("no unknown banner once forgotten", shown("sendUnknownBanner"), false)
             expect("no rebroadcast once forgotten", shown("rebroadcastButton"), false)
             expect("no forget twice", shown("forgetPaymentButton"), false)
             expect("review free again", prop("reviewButton", "enabled"), true)
-            fake.sendStatusJson = JSON.stringify({ requestId: "s2", kind: "send", state: "failed", errorCode: "rejected", requester: "bitcoin_wallet_ui", error: "rejected" })
+            fake.sendStatusJson = JSON.stringify({ requestId: "s2", kind: "send", state: "failed", errorCode: "rejected", requester: "bitcoin_wallet_ui_backend", error: "rejected" })
         },
         function (v) {
             expect("rejected", prop("sendHeadline", "text"), "Rejected in the signer app")
@@ -1016,6 +1019,7 @@ Item {
         },
         function (v) {
             var asked = logos.requests.filter(function (q) { return q.intent === "evm.signing.approve" })
+            expect("another app's send is not its own", v.ownSend, false)
             expect("no intent for another app's send", asked.length, 1)
             expect("foreign shows", shown("askSignerButton"), true)
             fake.sendRequestId = ""
@@ -1323,7 +1327,7 @@ Item {
             expect("a block", prop("historyBlock_" + "cc".repeat(32), "text"), "11".repeat(32))
             v.lastRequest = { send: { recipients: [{ address: "bcrt1qrecipient", amountSat: "60000" }], feeRate: 6 } }
             fake.sendRequestId = "s5"
-            fake.sendStatusJson = JSON.stringify({ requestId: "s5", kind: "send", state: "awaiting_approval", requester: "bitcoin_wallet_ui",
+            fake.sendStatusJson = JSON.stringify({ requestId: "s5", kind: "send", state: "awaiting_approval", requester: "bitcoin_wallet_ui_backend",
                 approvalHandle: "smh_5", approval: "rendered",
                 summary: { recipients: [{ address: "bcrt1qrecipient", amountSat: "60000" }], change: [{ address: "bcrt1qchange", amountSat: "400" }],
                            inputs: 1, inputSat: "61000", feeSat: "600", feeRate: 6, vsize: 141, totalSat: "60600",
@@ -1336,14 +1340,14 @@ Item {
             find(view.item, "addChangeToFeeButton", 0).clicked()
             expect("withdrawn first", fake.count("cancelSend"), cancels + 1)
             expect("not asked yet", fake.count("requestSend"), asks)
-            fake.sendStatusJson = JSON.stringify({ requestId: "s5", kind: "send", state: "cancelled", errorCode: "cancelled", requester: "bitcoin_wallet_ui",
-                error: "cancelled by bitcoin_wallet_ui" })
+            fake.sendStatusJson = JSON.stringify({ requestId: "s5", kind: "send", state: "cancelled", errorCode: "cancelled", requester: "bitcoin_wallet_ui_backend",
+                error: "cancelled by bitcoin_wallet_ui_backend" })
         },
         function (v) {
             expect("asked again with the change in the fee", fake.last("requestSend"),
                    ["requestSend", JSON.stringify({ recipients: [{ address: "bcrt1qrecipient", amountSat: "60000" }], feeRate: 6, smallChangeToFee: true })])
             fake.sendRequestId = "s6"
-            fake.sendStatusJson = JSON.stringify({ requestId: "s6", kind: "send", state: "awaiting_approval", requester: "bitcoin_wallet_ui",
+            fake.sendStatusJson = JSON.stringify({ requestId: "s6", kind: "send", state: "awaiting_approval", requester: "bitcoin_wallet_ui_backend",
                 approvalHandle: "smh_6", approval: "rendered",
                 summary: { recipients: [{ address: "bcrt1qrecipient", amountSat: "60000" }], change: [],
                            inputs: 1, inputSat: "61000", feeSat: "1000", feeRate: 7.1, vsize: 141, totalSat: "61000",

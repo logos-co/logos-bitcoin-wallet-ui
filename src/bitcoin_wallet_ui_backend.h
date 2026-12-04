@@ -11,12 +11,13 @@
 #include <QTimer>
 
 #include "rep_bitcoin_wallet_ui_source.h"
-#include "logos_ui_plugin_context.h"
+#include "logos_module_context.h"
 
 // The Bitcoin wallet's C++ half: every bitcoin_wallet_backend call is made here; the QML renders.
-// Reads are asynchronous, one of a kind at a time; user actions answer at once.
+// Reads are asynchronous, one of a kind at a time; user actions answer at once. Runs as the core
+// module bitcoin_wallet_ui_backend ("backend": "module").
 class BitcoinWalletUiBackend : public BitcoinWalletUiSimpleSource,
-                               public LogosUiPluginContext
+                               public LogosModuleContext
 {
 public:
     void refresh() override;

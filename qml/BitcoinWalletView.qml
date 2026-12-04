@@ -657,7 +657,8 @@ Item {
     readonly property string sendState: sendOpen ? (send.state || "") : ""
     readonly property bool sendLive: sendState === "preparing" || sendState === "awaiting_approval" || sendState === "committing"
     readonly property bool sendSettled: sendOpen && !sendLive
-    readonly property bool ownSend: !send.requester || send.requester === "bitcoin_wallet_ui"
+    // The app's own send: asked by its backend.
+    readonly property bool ownSend: !send.requester || send.requester === "bitcoin_wallet_ui_backend"
     readonly property var summary: send.summary ? send.summary : null
     readonly property string approvalHandle: sendState === "awaiting_approval" ? (send.approvalHandle || "") : ""
     // The review before a request exists: what the form says, and the request it would make.
