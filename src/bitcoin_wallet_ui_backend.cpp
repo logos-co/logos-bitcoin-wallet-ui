@@ -168,6 +168,8 @@ void BitcoinWalletUiBackend::onContextReady() {
     QObject::connect(&m_askPoll, &QTimer::timeout, [this] {
         for (int k = 0; k < AskKinds; ++k) fetchAsk(k);
     });
+    QObject::connect(this, &BitcoinWalletUiSimpleSource::statusJsonChanged, this, [this] { endLapsedAsks(); });
+    QObject::connect(this, &BitcoinWalletUiSimpleSource::sendStatusJsonChanged, this, [this] { endLapsedAsks(); });
     m_readPoll.start(kReadPollMs);
     refresh();
     recoverSend();
@@ -1277,6 +1279,7 @@ void BitcoinWalletUiBackend::askAccountsManage() {
 
 void BitcoinWalletUiBackend::askOpenApproval(QString openHandle) {
     ask(OpenAsk, QStringLiteral("wallets.unlock"), {{"openHandle", openHandle}}, openHandle);
+    endLapsedAsks();  // asked about an open that already ended
 }
 
 void BitcoinWalletUiBackend::askUnlockWallets(QString walletIdsJson) {
@@ -1286,6 +1289,21 @@ void BitcoinWalletUiBackend::askUnlockWallets(QString walletIdsJson) {
 
 void BitcoinWalletUiBackend::askSigningApproval(QString approvalHandle) {
     ask(SigningAsk, QStringLiteral("evm.signing.approve"), {{"handle", approvalHandle}}, approvalHandle);
+    endLapsedAsks();
+}
+
+// An ask about an open, or a send's approval, ends with it, however it ended (allowed, cancelled
+// here or elsewhere, failed): intents_module drops it, so the provider is not left holding it.
+void BitcoinWalletUiBackend::endLapsedAsks() {
+    const QJsonObject status = parse(statusJson()), send = parse(sendStatusJson());
+    const QString open = status.value("state").toString() == QLatin1String("awaiting_open")
+        ? status.value("openHandle").toString() : QString();
+    const QString approval = send.value("state").toString() == QLatin1String("awaiting_approval")
+        ? send.value("approvalHandle").toString() : QString();
+    std::vector<AskBook::Withdraw> gone;
+    if (m_asks.lapsed(OpenAsk, open.toStdString(), gone)) askChanged(OpenAsk);
+    if (m_asks.lapsed(SigningAsk, approval.toStdString(), gone)) askChanged(SigningAsk);
+    withdraw(gone);
 }
 
 void BitcoinWalletUiBackend::askTorManage() {

@@ -46,6 +46,15 @@ bool AskBook::settled(int kind, int n, bool ok, const std::string &error) {
     return true;
 }
 
+bool AskBook::lapsed(int kind, const std::string &current, std::vector<Withdraw> &withdraw) {
+    Ask &a = m_asks[kind];
+    if (m_closed || a.key.empty() || a.key == current || (a.state != "asking" && a.state != "waiting"))
+        return false;
+    if (!a.handle.empty()) withdraw.push_back({a.handle, a.receipt});
+    end(a, "cancelled", "cancelled");
+    return true;
+}
+
 std::vector<int> AskBook::restarted() {
     std::vector<int> ended;
     if (m_closed) return ended;

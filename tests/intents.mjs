@@ -111,6 +111,17 @@ async function delivered(app, intent, count) {
   return last;
 }
 
+// The provider answers the ask it holds; intents_module refuses the answer, the ask being withdrawn.
+async function releaseRefused(app, intent) {
+  await provider(app, `backend.release(${JSON.stringify(intent)}, "")`);
+  let last;
+  await app.waitFor(async () => {
+    last = (await deliveries(app)).filter((x) => x.intent === intent).pop();
+    if (last.taken !== false) throw new Error(JSON.stringify(last));
+  }, { timeout: 10000, interval: 250, description: `the withdrawn ${intent} ask's answer refused` });
+  await answerWith(app, intent, "");
+}
+
 async function expectValue(app, expression, want, description) {
   let got;
   await app.waitFor(async () => {
@@ -296,22 +307,37 @@ test("intents: an ask Basecamp didn't open waits; the view names the Signer app,
   await waitUntil(app, `root.walletState === "no_wallet" && root.canOpenSelectedAccount`, "the open withdrawn", 30000);
 });
 
-test("intents: a send waiting for approval asks evm.signing.approve for it", async (app) => {
-  await openAccount(app);
-  await openedOrAskAgain(app, "wallets.unlock", "openAskJson", "askKeysAgainButton");
-  await waitUntil(app, "root.walletOpen", "the wallet open", 40000);
-  await waitUntil(app, `root.syncState(root.status) === "synced" || root.needsBirthday`, "the wallet synced", 60000);
-  await answerWith(app, "evm.signing.approve", "timeout");
+// A send of `amount` BTC, reviewed and asked for: once it waits for approval, its handle.
+async function startSend(app, amount) {
   await wallet(app, "root.selectTab(1)");
   await evalOnObject(app, "sendRecipientField", `text = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"`);
-  await evalOnObject(app, "sendAmountField", `text = "0.0003"`);
+  await evalOnObject(app, "sendAmountField", `text = "${amount}"`);
   await waitUntil(app, "root.canReview", "Review on", 20000);
   await click(app, "reviewButton");
   await waitUntil(app, "reviewSheet.opened", "the review");
   await showWallet(app);
   await pressObject(app, "approveInSignerButton");
   await waitUntil(app, `root.sendState === "awaiting_approval" && root.approvalHandle !== ""`, "waiting for the signer", 30000);
-  const handle = await wallet(app, "root.approvalHandle");
+  return wallet(app, "root.approvalHandle");
+}
+
+// The provider holds the open's ask; the stand-in allows a run's later opens itself, after 4 s.
+// The open ended elsewhere, so the backend withdraws the ask, and intents_module refuses the
+// provider's late answer.
+test("intents: a send waiting for approval asks evm.signing.approve for it", async (app) => {
+  await answerWith(app, "wallets.unlock", "hold");
+  const unlocks = (await deliveries(app)).filter((x) => x.intent === "wallets.unlock").length;
+  await openAccount(app);
+  const openHandle = await wallet(app, "root.openHandle");
+  await openedOrAskAgain(app, "wallets.unlock", "openAskJson", "askKeysAgainButton");
+  await delivered(app, "wallets.unlock", unlocks + 1);
+  await waitUntil(app, "root.walletOpen", "the wallet open", 40000);
+  const o = await ended(app, "openAskJson");
+  if (o.state !== "cancelled" || o.key !== openHandle) throw new Error(`the open's ask: ${JSON.stringify(o)}`);
+  await releaseRefused(app, "wallets.unlock");
+  await waitUntil(app, `root.syncState(root.status) === "synced" || root.needsBirthday`, "the wallet synced", 60000);
+  await answerWith(app, "evm.signing.approve", "timeout");
+  const handle = await startSend(app, "0.0003");
   if (await wallet(app, `root.sendState === "awaiting_approval"`) !== true) throw new Error("no approval on screen");
   await openedOrAskAgain(app, "evm.signing.approve", "signingAskJson", "askSignerButton");
   const d = await delivered(app, "evm.signing.approve", 1);
@@ -327,6 +353,23 @@ test("intents: a send waiting for approval asks evm.signing.approve for it", asy
   await expectValue(app, "root.signerNote", "", "no signer note once it went through");
   await click(app, "cancelSendButton");
   await waitUntil(app, "root.sendSettled", "the send cancelled", 30000);
+  await click(app, "doneSendButton");
+});
+
+// Cancelled here while the provider still holds its ask: the backend withdraws the ask, and
+// intents_module refuses the provider's late answer. 0.0005 BTC waits 8 s for approval at the stand-in.
+test("intents: a send cancelled while its approval is asked for withdraws the ask", async (app) => {
+  await answerWith(app, "evm.signing.approve", "hold");
+  const asked = (await deliveries(app)).filter((x) => x.intent === "evm.signing.approve").length;
+  const handle = await startSend(app, "0.0005");
+  await openedOrAskAgain(app, "evm.signing.approve", "signingAskJson", "askSignerButton");
+  await delivered(app, "evm.signing.approve", asked + 1);
+  await click(app, "cancelSendButton");
+  await waitUntil(app, "root.sendSettled", "the send cancelled", 30000);
+  const a = await ended(app, "signingAskJson");
+  if (a.state !== "cancelled" || a.key !== handle) throw new Error(JSON.stringify(a));
+  await expectValue(app, "root.signerNote", "", "no signer note for a send that ended");
+  await releaseRefused(app, "evm.signing.approve");
   await click(app, "doneSendButton");
 });
 

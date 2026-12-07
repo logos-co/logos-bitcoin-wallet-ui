@@ -51,6 +51,18 @@ void BitcoinIntentProviderBackend::answer(const QString& dispatch, int index, co
         delivered.replace(index, d);
         setDeliveredJson(QString::fromUtf8(QJsonDocument(delivered).toJson(QJsonDocument::Compact)));
     }
+    // Whether intents_module took the answer: it refuses one to an ask the requester withdrew.
     modules().bind_intents(kIntents).respondAsync(dispatch, error.isEmpty(), QStringLiteral("{}"), error,
-                                                  [](const QString&) {}, Timeout(kCallMs));
+        [this, index](const QString& reply) {
+            const bool taken = QJsonDocument::fromJson(reply.toUtf8()).object().value("ok").toBool();
+            QTimer::singleShot(0, this, [this, index, taken] {
+                QJsonArray delivered = QJsonDocument::fromJson(deliveredJson().toUtf8()).array();
+                if (index >= delivered.size()) return;
+                QJsonObject d = delivered.at(index).toObject();
+                d.insert("taken", taken);
+                delivered.replace(index, d);
+                setDeliveredJson(QString::fromUtf8(QJsonDocument(delivered).toJson(QJsonDocument::Compact)));
+            });
+        },
+        Timeout(kCallMs));
 }

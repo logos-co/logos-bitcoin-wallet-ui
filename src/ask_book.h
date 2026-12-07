@@ -44,6 +44,12 @@ public:
     // nothing follows from one ending while the backend unloads.
     bool settled(int kind, int n, bool ok, const std::string &error);
 
+    // What the kind's ask is about (its key) is no longer `current`, such as an open or a send's
+    // approval that ended: an ask still asking or waiting ends as cancelled, and what intents_module
+    // holds goes into `withdraw`; a reply to its request is withdrawn as it arrives. True when it
+    // ended; never once the book is closed.
+    bool lapsed(int kind, const std::string &current, std::vector<Withdraw> &withdraw);
+
     // intents_module no longer knows ask `n` (unknown_handle): it ends as failed.
     bool forgotten(int kind, int n) { return settled(kind, n, false, "failed"); }
 

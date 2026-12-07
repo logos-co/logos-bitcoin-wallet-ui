@@ -142,6 +142,7 @@ private:
     void ask(AskKind kind, const QString &intent, const QJsonObject &params, const QString &key = {});
     void fetchAsk(int kind);
     void askChanged(int kind);
+    void endLapsedAsks();
     void withdraw(const std::vector<AskBook::Withdraw> &asks);
     void finishUnload();
 

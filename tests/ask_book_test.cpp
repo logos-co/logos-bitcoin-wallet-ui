@@ -155,6 +155,33 @@ static void nothing_ends_once_closed() {
     EXPECT(b.at(0).state == "waiting" && b.at(1).state == "waiting");
 }
 
+// The open or send an ask is about ended: the ask ends as cancelled, and what intents_module holds,
+// or takes later, is withdrawn. While it lasts, or for an ask about nothing, nothing changes.
+static void an_ask_ends_with_what_it_is_about() {
+    AskBook b(2);
+    W w;
+    int n = b.ask(0, "h1", w);
+    EXPECT(b.requested(0, n, true, true, "d1", "r1", "", w));
+    EXPECT(!b.lapsed(0, "h1", w) && b.at(0).state == "waiting" && w.empty());
+    EXPECT(b.lapsed(0, "", w) && b.at(0).state == "cancelled" && b.kindOf("d1") == -1);
+    EXPECT(w.size() == 1 && w[0].handle == "d1" && w[0].receipt == "r1");
+    EXPECT(!b.lapsed(0, "", w) && !b.settled(0, n, true, ""));  // ended once
+    // Ended while its request is in flight: the handle that comes back is withdrawn.
+    w.clear();
+    n = b.ask(0, "h2", w);
+    EXPECT(b.lapsed(0, "h3", w) && b.at(0).state == "cancelled" && w.empty());
+    EXPECT(!b.requested(0, n, true, true, "d2", "r2", "", w) && w.size() == 1 && w[0].handle == "d2");
+    // An ask about nothing in particular, and a closed book, are left alone.
+    w.clear();
+    b.ask(1, "", w);
+    EXPECT(!b.lapsed(1, "h4", w) && b.at(1).state == "asking");
+    const int m = b.ask(0, "h5", w);
+    EXPECT(b.requested(0, m, true, true, "d5", "r5", "", w));
+    b.close();
+    w.clear();
+    EXPECT(!b.lapsed(0, "", w) && w.empty());
+}
+
 int main() {
     an_ask_ends_once();
     refused_or_unanswered();
@@ -166,6 +193,7 @@ int main() {
     requests_count_until_answered();
     a_stray_reply_leaves_the_count();
     nothing_ends_once_closed();
+    an_ask_ends_with_what_it_is_about();
     if (failures) {
         std::fprintf(stderr, "%d failed\n", failures);
         return 1;
