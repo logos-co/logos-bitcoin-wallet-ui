@@ -102,6 +102,9 @@ jobs:
           fi
           echo "ONLY_RPC_PASSWORD_FIELD"
 
+      - name: The view makes no intent call; its backend asks through intents_module
+        run: bash ci/no-qml-intents.sh qml
+
   qml:
     name: qmllint, construct, states
     environment: ${{ github.ref == 'refs/heads/master' && 'public-cache' || '' }}

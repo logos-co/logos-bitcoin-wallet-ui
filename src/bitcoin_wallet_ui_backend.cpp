@@ -1,5 +1,7 @@
 #include "bitcoin_wallet_ui_backend.h"
 
+#include <memory>
+
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QUrl>
@@ -34,6 +36,10 @@ constexpr int kExposurePollMs = 30000;
 constexpr int kHistoryMinGapMs = 10000;
 constexpr int kUnsettledHistoryMs = 15000;
 constexpr int kMaxAlerts = 10;
+const QString kIntents = QStringLiteral("intents_module");
+constexpr int kIntentCallMs = 10000;
+// A waiting ask's result is read again this often, in case its settled event was lost.
+constexpr int kAskPollMs = 15000;
 
 bool liveSend(const QString &s) { return s == "preparing" || s == "awaiting_approval" || s == "committing"; }
 bool readyState(const QString &s) { return s == "syncing" || s == "ready"; }
@@ -145,6 +151,24 @@ void BitcoinWalletUiBackend::onContextReady() {
     });
     modules().signer_manager_module.onWallets_locked([this](int) {
         QTimer::singleShot(0, this, [this] { loadAccounts(); loadRegistry(); loadStatus(); });
+    });
+    auto intents = modules().bind_intents(kIntents);
+    intents.onSettled([this](QString handle) {
+        QTimer::singleShot(0, this, [this, handle] {
+            const int kind = m_asks.kindOf(handle.toStdString());
+            if (kind >= 0) fetchAsk(kind);
+        });
+    });
+    // intents_module started over (armed again), or went away for good: what it held is gone, and
+    // would never settle.
+    intents.onSubscriptionStatus([this](logos::SubStatus status, std::uint64_t generation) {
+        if (!((status == logos::SubStatus::Armed && generation > 1) || status == logos::SubStatus::Abandoned)) return;
+        QTimer::singleShot(0, this, [this] {
+            for (int kind : m_asks.restarted()) askChanged(kind);
+        });
+    });
+    QObject::connect(&m_askPoll, &QTimer::timeout, [this] {
+        for (int k = 0; k < AskKinds; ++k) fetchAsk(k);
     });
     m_readPoll.start(kReadPollMs);
     refresh();
@@ -1240,4 +1264,129 @@ QString BitcoinWalletUiBackend::abandonSend(QString txid) {
     loadBalances();
     readHistory(true);
     return reply;
+}
+
+// ---- asks, through intents_module ------------------------------------------------------------
+//
+// Each ask goes to the app that provides its intent, which the person may first have to pick or
+// open. The answer is advisory: wallet_status and send_status settle what happened. Only the
+// newest ask of a kind counts: a newer one withdraws the older, and a late answer to the older is
+// dropped. Every ask ends once, as refused, ok, error or cancelled.
+
+void BitcoinWalletUiBackend::askAccountsManage() {
+    ask(AccountsAsk, QStringLiteral("evm.accounts.manage"), {});
+}
+
+void BitcoinWalletUiBackend::askOpenApproval(QString openHandle) {
+    ask(OpenAsk, QStringLiteral("wallets.unlock"), {{"openHandle", openHandle}}, openHandle);
+}
+
+void BitcoinWalletUiBackend::askUnlockWallets(QString walletIdsJson) {
+    const QJsonArray ids = QJsonDocument::fromJson(walletIdsJson.toUtf8()).array();
+    ask(UnlockAsk, QStringLiteral("wallets.unlock"), {{"seeds", ids}});
+}
+
+void BitcoinWalletUiBackend::askSigningApproval(QString approvalHandle) {
+    ask(SigningAsk, QStringLiteral("evm.signing.approve"), {{"handle", approvalHandle}}, approvalHandle);
+}
+
+void BitcoinWalletUiBackend::askTorManage() {
+    ask(TorAsk, QStringLiteral("tor.manage"), {});
+}
+
+void BitcoinWalletUiBackend::askNodeConfigure(QString network) {
+    ask(NodeAsk, QStringLiteral("bitcoin.node.configure"), {{"network", network}});
+}
+
+void BitcoinWalletUiBackend::ask(AskKind kind, const QString &intent, const QJsonObject &params, const QString &key) {
+    std::vector<AskBook::Withdraw> older;
+    const int n = m_asks.ask(kind, key.toStdString(), older);
+    withdraw(older);
+    // No intents_module to ask yet: it ends as unavailable.
+    if (!isContextReady()) m_asks.requested(kind, n, false, false, {}, {}, {}, older);
+    askChanged(kind);
+    if (m_asks.at(kind).state != "asking") return;
+    modules().bind_intents(kIntents).requestAsyncResult(intent, compact(params),
+        [this, kind, n](logos::AsyncResult<QString> reply) {
+            QTimer::singleShot(0, this, [this, kind, n, reply] {
+                const QJsonObject r = parse(reply.value);
+                std::vector<AskBook::Withdraw> late;
+                const bool changed = m_asks.requested(kind, n, reply.ok(), r.value("ok").toBool(),
+                                                      r.value("handle").toString().toStdString(),
+                                                      r.value("receipt").toString().toStdString(),
+                                                      r.value("error").toString().toStdString(), late);
+                withdraw(late);  // replaced, or the backend unloading, while intents_module took it
+                if (!changed) return;
+                askChanged(kind);
+                if (m_asks.at(kind).state != "waiting") return;
+                if (!m_askPoll.isActive()) m_askPoll.start(kAskPollMs);
+                fetchAsk(kind);  // it may have settled before this reply
+            });
+        },
+        Timeout(kIntentCallMs));
+}
+
+void BitcoinWalletUiBackend::fetchAsk(int kind) {
+    const AskBook::Ask &a = m_asks.at(kind);
+    if (a.state != "waiting" || !isContextReady() || m_asks.closed()) return;
+    const int n = a.n;
+    modules().bind_intents(kIntents).resultAsyncResult(QString::fromStdString(a.handle), QString::fromStdString(a.receipt),
+        [this, kind, n](logos::AsyncResult<QString> reply) {
+            QTimer::singleShot(0, this, [this, kind, n, reply] {
+                if (!reply.ok()) return;  // read again on the next poll
+                const QJsonObject r = parse(reply.value);
+                bool changed = false;
+                // unknown_handle: intents_module started over, or dropped the result.
+                if (!r.value("ok").toBool()) changed = m_asks.forgotten(kind, n);
+                else if (r.value("state").toString() == QLatin1String("settled")) {
+                    const QJsonObject result = r.value("result").toObject();
+                    changed = m_asks.settled(kind, n, result.value("ok").toBool(),
+                                             result.value("error").toString().toStdString());
+                }
+                if (changed) askChanged(kind);
+            });
+        },
+        Timeout(kIntentCallMs));
+}
+
+// Publishes the kind's ask; once it ends, what follows from it.
+void BitcoinWalletUiBackend::askChanged(int kind) {
+    const AskBook::Ask &a = m_asks.at(kind);
+    QJsonObject o{{"n", a.n}, {"state", QString::fromStdString(a.state)}};
+    if (!a.error.empty()) o.insert("error", QString::fromStdString(a.error));
+    if (!a.key.empty()) o.insert("key", QString::fromStdString(a.key));
+    const QString json = compact(o);
+    switch (kind) {
+    case AccountsAsk: setAccountsAskJson(json); break;
+    case OpenAsk: setOpenAskJson(json); break;
+    case UnlockAsk: setUnlockAskJson(json); break;
+    case SigningAsk: setSigningAskJson(json); break;
+    case TorAsk: setTorAskJson(json); break;
+    case NodeAsk: setNodeAskJson(json); break;
+    default: break;
+    }
+    if (!m_asks.waiting()) m_askPoll.stop();
+    if (a.state == "asking" || a.state == "waiting") return;
+    // Accounts created, restored or unlocked there show here.
+    if (kind == AccountsAsk || (kind == UnlockAsk && a.state == "ok")) refresh();
+}
+
+// intents_module drops the requests, and any answer their providers still send.
+void BitcoinWalletUiBackend::withdraw(const std::vector<AskBook::Withdraw> &asks, std::function<void()> done) {
+    auto left = std::make_shared<int>(int(asks.size()));
+    if (asks.empty() || !isContextReady()) { if (done) done(); return; }
+    for (const AskBook::Withdraw &w : asks)
+        modules().bind_intents(kIntents).cancelAsync(QString::fromStdString(w.handle), QString::fromStdString(w.receipt),
+            [this, left, done](QString) {
+                if (--*left == 0 && done) QTimer::singleShot(0, this, done);
+            },
+            Timeout(kIntentCallMs / 5));
+}
+
+LogosShutdown BitcoinWalletUiBackend::aboutToUnload() {
+    m_askPoll.stop();
+    const std::vector<AskBook::Withdraw> open = m_asks.close();
+    if (open.empty()) return LogosShutdown::Synchronous;
+    withdraw(open, [this] { unloadFinished(); });
+    return LogosShutdown::Asynchronous;
 }

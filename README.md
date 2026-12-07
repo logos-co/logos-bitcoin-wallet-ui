@@ -336,9 +336,29 @@ app: unlock a wallet, allow an open), `evm.signing.approve` (the signer app), `t
 Tor app) and `bitcoin.node.configure` (the Bitcoin Node app). Their answers are advisory: `wallet_status` and
 `send_status` settle what happened. `unavailable` is shown with what to do by hand.
 
-The view asks for them on Basecamp's QML intent path (`logos.request`), the one their released
-providers answer on. Through `intents_module` each path sees only its own providers, so an ask
-moves to the backend once its provider answers there in a release.
+The backend asks for them through `intents_module` (`askAccountsManage`, `askOpenApproval`,
+`askUnlockWallets`, `askSigningApproval`, `askTorManage`, `askNodeConfigure` in
+`src/bitcoin_wallet_ui.rep`); the view asks for none and answers none. Each kind reports its
+newest ask in its `*AskJson`: `asking`, `waiting`, then `refused` (intents_module would not take
+it), `ok`, `error` or `cancelled`, with the error and the handle asked about. The view words it:
+the notes under Waiting for the Signer app, the review, Manage Tor… and Open Bitcoin Node, and
+the Keystore toast. A newer ask of a kind withdraws the older, whose late answer is dropped; an
+answer whose settled event is lost is read again every 15 s, and one intents_module no longer
+knows, or held when it started over, ends as `failed`; unloading the backend withdraws what is
+still open (`src/ask_book.*`, checked by `nix flake check`: `ask-book`).
+
+Basecamp opens a request at once only just after a click in this app's screen. The asks for an
+open's handle and a send's approval follow slow work (the open, the send being built), so one may
+wait unseen: the screen says which app allows it ("Waiting for the Signer app", "Approve it in
+the signer app"), and Ask again or Open the signer again asks from a click. The Signer app also
+shows the open and the send itself. The intents are in
+the backend's own `metadata.json`, which intents_module reads: `nix flake check` checks it, and
+`ci/no-qml-intents.sh` (run in CI) that the view makes no intent call.
+
+Their providers answer through `intents_module` from their backends' `deliver()`: the Keystore
+and Keycard apps (`evm.accounts.manage`), the Signer app (`wallets.unlock`,
+`evm.signing.approve`), the Tor app and the Bitcoin Node app. Releases of those that still answer
+only on Basecamp's QML intent path don't answer this app: release them together.
 
 ## UI tests
 
@@ -348,9 +368,13 @@ contracts, so nothing else would install them). `LOGOS_BASECAMP_DEV=<logos-basec
 building Basecamp.
 
 - `backend-module.mjs`: the backend loads as a core module restricted to the app, reaches both
-  modules, the view's intents still go out on the QML path, and `bitcoin_wallet_backend` takes
-  the app's custodian calls, Sending payments among them (the stand-in keeps the real backend's
-  gate).
+  modules, and `bitcoin_wallet_backend` takes the app's custodian calls, Sending payments among
+  them (the stand-in keeps the real backend's gate).
+- `intents.mjs`: each of the six asks goes from the backend through `intents_module` to
+  `tests/fixtures/intent-provider`, which answers from `deliver()` as the test sets it, and the
+  view shows how it ended; a newer ask withdraws the older. Basecamp opens a request only just
+  after a click in the app's screen, so each ask follows a real click; one made with no click
+  waits unseen, and Ask again opens it. `nix run .#ui-tests` installs the provider beside the app.
 
 ## Checks
 

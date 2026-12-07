@@ -6,18 +6,12 @@ Item {
     id: scene
     width: 1280; height: 900
 
-    // The host injects `logos`; the view finds this one by name up its context chain.
+    // The host injects `logos`; the view finds this one by name up its context chain. It has no
+    // request() or respond(): the backend asks other apps, and a call from the view is a TypeError.
     property QtObject logos: QtObject {
         signal viewModuleReadyChanged(string moduleName, bool isReady)
-        property var requests: []
-        property var lastCallback: null
         function module(name) { return fake }
         function isViewModuleReady(name) { return true }
-        function request(intent, params, cb) {
-            requests = requests.concat([{ intent: intent, params: params }])
-            lastCallback = cb
-        }
-        function respond(id, ok, result, error) {}
         function watch(reply, ok, err) { ok(reply) }
     }
 
@@ -58,6 +52,26 @@ Item {
         property string gapLimitJson: ""
         // What setTorUse answers: "" takes the mode, as the backend's reply patches the sources.
         property string torUseReply: ""
+        // The backend's asks to other apps, as the tests answer them.
+        property string accountsAskJson: "{}"
+        property string openAskJson: "{}"
+        property string unlockAskJson: "{}"
+        property string signingAskJson: "{}"
+        property string torAskJson: "{}"
+        property string nodeAskJson: "{}"
+        function askAccountsManage() { note("askAccountsManage", []) }
+        function askOpenApproval(h) { note("askOpenApproval", [h]) }
+        function askUnlockWallets(ids) { note("askUnlockWallets", [ids]) }
+        function askSigningApproval(h) { note("askSigningApproval", [h]) }
+        function askTorManage() { note("askTorManage", []) }
+        function askNodeConfigure(n) { note("askNodeConfigure", [n]) }
+        // How an ask ended: what the backend reports once intents_module settles it.
+        function settle(prop, n, state, error, key) {
+            var o = { n: n, state: state }
+            if (error) o.error = error
+            if (key) o.key = key
+            fake[prop] = JSON.stringify(o)
+        }
         property var calls: []
         function note(name, args) { calls = calls.concat([[name].concat(args)]) }
         function last(name) {
@@ -607,7 +621,12 @@ Item {
             expect("not knowing opens with none", fake.last("selectAccount"), ["selectAccount", "g_test", ""])
             expect("...four opens in all", fake.count("selectAccount"), 4)
             find(view.item, "manageAccountsButton", 0).clicked()
-            expect("management goes to Keystore", logos.requests[logos.requests.length-1].intent, "evm.accounts.manage")
+            expect("management goes to Keystore", fake.last("askAccountsManage"), ["askAccountsManage"])
+            var toastBefore = prop("toast", "title")
+            fake.settle("accountsAskJson", 1, "asking")
+            expect("...says nothing while it asks", prop("toast", "title"), toastBefore)
+            fake.settle("accountsAskJson", 1, "error", "unavailable")
+            expect("...and where to go when it can't", [prop("toast", "shown"), prop("toast", "title")], [true, "Keystore"])
             fake.pendingJobKind = "open"
             fake.busy = true
             fake.statusJson = JSON.stringify({ state: "awaiting_open", network: "regtest", activeNetwork: "regtest", openHandle: "sma_t1" })
@@ -616,13 +635,14 @@ Item {
             expect("keys panel", shown("keysWaitPanel"), true)
             expect("keys title", prop("keysWaitTitle", "text"), "Waiting for the Signer app")
             expect("form hidden", shown("openForm"), false)
-            var asked = logos.requests.filter(function (q) { return q.intent === "wallets.unlock" })
-            expect("the Signer app is asked to allow the open", asked.length === 1 ? asked[0].params.openHandle : asked.length, "sma_t1")
-            logos.lastCallback({ ok: false, error: "unavailable" })
+            expect("the Signer app is asked to allow the open", fake.count("askOpenApproval") === 1 ? fake.last("askOpenApproval")[1] : fake.count("askOpenApproval"), "sma_t1")
+            fake.settle("openAskJson", 1, "waiting", "", "sma_t1")
+            expect("no note while it waits", shown("keysNote"), false)
+            fake.settle("openAskJson", 1, "error", "unavailable", "sma_t1")
             fake.statusJson = JSON.stringify({ state: "awaiting_open", network: "regtest", activeNetwork: "regtest", openHandle: "sma_t1", authority: {} })
         },
         function (v) {
-            expect("keys asked once", logos.requests.filter(function (q) { return q.intent === "wallets.unlock" }).length, 1)
+            expect("keys asked once", fake.count("askOpenApproval"), 1)
             expect("keys note", String(prop("keysNote", "text")).indexOf("The Signer app is not installed") === 0, true)
             find(view.item, "cancelOpenButton", 0).clicked()
             expect("cancel closes", fake.count("closeWallet"), 1)
@@ -950,16 +970,16 @@ Item {
                            warnings: [{ kind: "change_too_small", amountSat: "400", costToSpendSat: "408" }] } })
         },
         function (v) {
-            var asked = logos.requests.filter(function (q) { return q.intent === "evm.signing.approve" })
             // The backend asks for the app's sends, so its name is the app's own.
             expect("its own send", v.ownSend, true)
-            expect("signer intent", asked.length === 1 ? asked[0].params.handle : asked.length, "smh_1")
+            expect("signer intent", fake.count("askSigningApproval") === 1 ? fake.last("askSigningApproval")[1] : fake.count("askSigningApproval"), "smh_1")
             expect("lane", prop("sendStageLane", "currentIndex"), 1)
             expect("headline", prop("sendHeadline", "text"), "Approve it in the signer app")
             expect("summary fee", prop("summaryFee", "text"), "600 sats · 6 sat/vB · 141 vB")
             expect("change warning", shown("changeTooSmallNotice"), true)
             expect("cancel offered", shown("cancelSendButton"), true)
-            logos.lastCallback({ ok: false, error: "unavailable" })
+            fake.settle("signingAskJson", 1, "error", "unavailable", "smh_1")
+            expect("the signer note", prop("signerNote", "text"), "The signer app is not installed here. Open it within 60 s to approve or reject this send, or cancel it.")
             fake.sendStatusJson = JSON.stringify({ requestId: "s1", kind: "send", state: "failed", errorCode: "expired", requester: "bitcoin_wallet_ui_backend",
                 error: "expired: nobody acknowledged the approval within 60 s; request the send again", summary: { recipients: [], change: [] } })
         },
@@ -1018,9 +1038,8 @@ Item {
             fake.sendStatusJson = JSON.stringify({ requestId: "s3", kind: "send", state: "awaiting_approval", requester: "some_dapp", approvalHandle: "smh_3" })
         },
         function (v) {
-            var asked = logos.requests.filter(function (q) { return q.intent === "evm.signing.approve" })
             expect("another app's send is not its own", v.ownSend, false)
-            expect("no intent for another app's send", asked.length, 1)
+            expect("no intent for another app's send", fake.count("askSigningApproval"), 1)
             expect("foreign shows", shown("askSignerButton"), true)
             fake.sendRequestId = ""
             fake.sendStatusJson = "{}"
@@ -1870,8 +1889,10 @@ Item {
             expect("Which Tor: the built-in one picked, your own offered, closed", [prop("whichTor_builtIn", "checked"), shown("whichTor_own"),
                    prop("whichTor_own", "checked"), shown("ownTorPane")], [true, true, false, false])
             find(view.item, "manageTorLink", 0).activated("")
-            expect("Manage Tor raises tor.manage", logos.requests[logos.requests.length - 1].intent, "tor.manage")
-            logos.lastCallback({ ok: false, error: "unavailable" })
+            expect("Manage Tor raises tor.manage", fake.last("askTorManage"), ["askTorManage"])
+            fake.settle("torAskJson", 1, "cancelled", "cancelled")
+            expect("...says nothing when the person cancelled", prop("torNote", "text"), "")
+            fake.settle("torAskJson", 2, "error", "unavailable")
             expect("...and says when the Tor app is missing", prop("torNote", "text"), "The Tor app is not installed.")
             fake.healthJson = JSON.stringify({ overall: "offline", sources: [],
                 tor: { state: "ready", progress: 100, detail: "", socks: null, answered: true } })
@@ -2106,11 +2127,9 @@ Item {
             expect("the Keycard's locked block", shown("accountsLocked_Keycard"), true)
             expect("...names the Keycard app", prop("accountsLocked_Keycard", "message"), "Unlock them in the Keycard app to use their accounts.")
             find(view.item, "accountsUnlock_Keycard", 0).clicked()
-            var asked = logos.requests[logos.requests.length - 1]
-            expect("Unlock asks for that device's wallets", asked.intent + " " + JSON.stringify(asked.params.seeds), "wallets.unlock [\"s_3\"]")
+            expect("Unlock asks for that device's wallets", fake.last("askUnlockWallets"), ["askUnlockWallets", "[\"s_3\"]"])
             find(view.item, "accountsUnlock_Signer", 0).clicked()
-            asked = logos.requests[logos.requests.length - 1]
-            expect("...and the Signer's for its own", asked.intent + " " + JSON.stringify(asked.params.seeds), "wallets.unlock [\"s_1\"]")
+            expect("...and the Signer's for its own", fake.last("askUnlockWallets"), ["askUnlockWallets", "[\"s_1\"]"])
             fake.signerWalletsJson = JSON.stringify([{seed:"s_1",name:"Main phrase",locked:false},{seed:"s_3",name:"Black Card",locked:false,kinds:["keycard"]}])
         },
         function (v) {
@@ -2287,9 +2306,10 @@ Item {
             expect("your own node keeps one note, behind its i", [findAll(view.item, "ownNodeNote", 0, []).length,
                    findAll(view.item, "ownNodeNote", 0, []).filter(function (o) { return o.visible }).length, vis("ownNodeInfo") !== null], [1, 0, true])
             vis("openNodeAppButton").clicked()
-            var asked = logos.requests[logos.requests.length - 1]
-            expect("Open Bitcoin Node raises bitcoin.node.configure", asked.intent + " " + asked.params.network, "bitcoin.node.configure regtest")
-            logos.lastCallback({ ok: false, error: "unavailable" })
+            expect("Open Bitcoin Node raises bitcoin.node.configure", fake.last("askNodeConfigure"), ["askNodeConfigure", "regtest"])
+            fake.settle("nodeAskJson", 1, "refused", "failed")
+            expect("...says when intents_module refused it", vis("nodeAppNote") ? vis("nodeAppNote").text : "", "That request did not go through (failed).")
+            fake.settle("nodeAskJson", 2, "error", "unavailable")
             expect("...and says when the app is missing", vis("nodeAppNote") ? vis("nodeAppNote").text : "", "The Bitcoin Node app is not installed.")
             v.chainPicked = ""
             v.nodePlacePicked = ""

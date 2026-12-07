@@ -242,11 +242,18 @@ Item {
     }
     onCanOpenSelectedAccountChanged: Qt.callLater(tryAutoOpen)
     function todayUtc() { return new Date().toISOString().slice(0, 10) }
-    function manageAccounts() {
-        logos.request("evm.accounts.manage", ({}), function (res) {
-            if (!res.ok && res.error !== "cancelled") root.notify("Keystore", "Open the Keystore app to create, restore or manage Bitcoin accounts.")
-            if (root.ready) backend.refresh()
-        })
+    // The backend asks the Keystore app, and reads the accounts again once it answers.
+    function manageAccounts() { if (root.ready) backend.askAccountsManage() }
+    // An ask that ended before the view connected is history, not news.
+    property int accountsAskSeen: -1
+    onAccountsAskChanged: {
+        var a = root.accountsAsk
+        if (a.n === undefined) return
+        if (root.accountsAskSeen < 0) root.accountsAskSeen = root.askOpen(a) ? a.n - 1 : a.n
+        if (a.n <= root.accountsAskSeen || root.askOpen(a)) return
+        root.accountsAskSeen = a.n
+        if (root.askFailed(a) && a.state !== "cancelled")
+            root.notify("Keystore", "Open the Keystore app to create, restore or manage Bitcoin accounts.")
     }
     // The open account stays selected once it has closed, to open again.
     readonly property string openedAccountId: accountLocked ? (status.group || "") : ""
@@ -378,8 +385,13 @@ Item {
     readonly property bool torUnusable: tor !== null && (torSocksOff || (torWaiting && tor.state !== "connecting"))
     // "Use my own Tor" opened, before an address is saved.
     property bool ownTorOpen: false
-    property string torNote: ""
-    property string nodeAppNote: ""
+    // How the newest ask to the Tor app, or the Bitcoin Node app, ended when it did not go through.
+    readonly property string torNote: askFailed(torAsk) && torAsk.state !== "cancelled"
+                                      ? (torAsk.error === "unavailable" ? "The Tor app is not installed."
+                                                                        : "That request did not go through (" + torAsk.error + ").") : ""
+    readonly property string nodeAppNote: askFailed(nodeAsk) && nodeAsk.state !== "cancelled"
+                                          ? (nodeAsk.error === "unavailable" ? "The Bitcoin Node app is not installed."
+                                                                             : "That request did not go through (" + nodeAsk.error + ").") : ""
     // A failed server probe can explain why Kyoto is peerless too: both use this proxy.
     // Match a proxy connection failure, not a remote server refusing or timing out over Tor.
     readonly property var torFailureSource: sourceList.find(function (s) {
@@ -667,10 +679,8 @@ Item {
     // The last request this view made, kept to ask again after an offer nobody acknowledged.
     property var lastRequest: null
     property string signerAskedFor: ""
-    property string signerNote: ""
     property string sendNote: ""
     onSendIdChanged: {
-        root.signerNote = ""
         root.sendNote = ""
         root.forgetNote = ""
         if (root.sendId !== "") {
@@ -700,22 +710,31 @@ Item {
         root.lastSendState = root.sendState
     }
 
+    // ---- other apps, asked by the backend through intents_module ----
+    // The newest ask of each kind: { n, state: asking|waiting|refused|ok|error|cancelled, error?, key? }.
+    readonly property var accountsAsk: ready ? j(backend.accountsAskJson, "{}") : ({})
+    readonly property var openAsk: ready ? j(backend.openAskJson, "{}") : ({})
+    readonly property var signingAsk: ready ? j(backend.signingAskJson, "{}") : ({})
+    readonly property var torAsk: ready ? j(backend.torAskJson, "{}") : ({})
+    readonly property var nodeAsk: ready ? j(backend.nodeAskJson, "{}") : ({})
+    function askOpen(a) { return a.state === "asking" || a.state === "waiting" }
+    function askFailed(a) { return a.state === "refused" || a.state === "error" || a.state === "cancelled" }
+
     // ---- the Signer app ----
     property string keysAskedFor: ""
-    property string keysNote: ""
-    onOpenHandleChanged: if (root.openHandle !== "" && root.openHandle !== root.keysAskedFor) root.askKeys()
+    onOpenHandleChanged: if (root.openHandle !== "" && root.openHandle !== root.keysAskedFor
+                             && root.openHandle !== root.openAsk.key) root.askKeys()
     // The person allows the open there, unlocking its wallet first if it is locked; this app
     // never sees a password.
     function askKeys() {
         var h = root.openHandle
-        if (h === "") return
+        if (h === "" || !root.ready) return
         root.keysAskedFor = h
-        root.keysNote = ""
-        logos.request("wallets.unlock", ({ openHandle: h }), function (res) {
-            if (res.ok || h !== root.openHandle) return
-            root.keysNote = root.keysNoteFor(res.error)
-        })
+        backend.askOpenApproval(h)
     }
+    // How the newest ask for the open on screen ended, when it did not go through.
+    readonly property string keysNote: openHandle !== "" && openAsk.key === openHandle && askFailed(openAsk)
+                                       ? keysNoteFor(openAsk.error) : ""
     function keysNoteFor(error) {
         if (error === "unavailable") return "The Signer app is not installed here. Install it, open it, and allow the request in its Wallets tab."
         // Basecamp's prompt declined, or the Signer app left without deciding: both answer cancelled.
@@ -727,22 +746,17 @@ Item {
     }
     // The wallets still locked: their accounts show once the person unlocks them.
     readonly property var signerWallets: ready ? j(backend.signerWalletsJson, "[]") : []
-    function unlockWallets(seeds) {
-        logos.request("wallets.unlock", ({ seeds: seeds }), function (res) {
-            if (res.ok) backend.refresh()
-        })
-    }
+    // The backend reads the accounts again once they are unlocked.
+    function unlockWallets(seeds) { if (root.ready) backend.askUnlockWallets(JSON.stringify(seeds)) }
     // Advisory: send_status settles the send, whatever the signer app answers here.
     function askSigner() {
         var h = root.approvalHandle
-        if (h === "") return
+        if (h === "" || !root.ready) return
         root.signerAskedFor = h
-        root.signerNote = ""
-        logos.request("evm.signing.approve", ({ handle: h }), function (res) {
-            if (res.ok || h !== root.approvalHandle) return
-            root.signerNote = root.signerNoteFor(res.error)
-        })
+        backend.askSigningApproval(h)
     }
+    readonly property string signerNote: approvalHandle !== "" && signingAsk.key === approvalHandle && askFailed(signingAsk)
+                                         ? signerNoteFor(signingAsk.error) : ""
     function signerNoteFor(error) {
         if (error === "unavailable") return "The signer app is not installed here. Open it within 60 s to approve or reject this send, or cancel it."
         if (error === "cancelled") return "The signer app was not opened, or was left without a decision. Open it to approve or reject this send, or cancel it."
@@ -1369,23 +1383,9 @@ Item {
                + "If Tor is blocked on this network, use your own Tor with a bridge, or choose Nothing under Use Tor for."
     }
     // The built-in Tor has its own app.
-    function manageTor() {
-        root.torNote = ""
-        logos.request("tor.manage", ({}), function (res) {
-            if (res.ok || res.error === "cancelled") return
-            root.torNote = res.error === "unavailable" ? "The Tor app is not installed."
-                                                        : "That request did not go through (" + res.error + ")."
-        })
-    }
+    function manageTor() { if (root.ready) backend.askTorManage() }
     // The node in Logos has its own app.
-    function manageNode() {
-        root.nodeAppNote = ""
-        logos.request("bitcoin.node.configure", ({ network: root.sourcesNetwork || root.activeNetwork }), function (res) {
-            if (res.ok || res.error === "cancelled") return
-            root.nodeAppNote = res.error === "unavailable" ? "The Bitcoin Node app is not installed."
-                                                           : "That request did not go through (" + res.error + ")."
-        })
-    }
+    function manageNode() { if (root.ready) backend.askNodeConfigure(root.sourcesNetwork || root.activeNetwork) }
     function alertTitle(a) {
         if (a.kind === "suspect") return "A source is suspect"
         if (a.kind === "authority_behind") return "Your wallet may be behind"
@@ -2773,7 +2773,7 @@ Item {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: Theme.spacing.small
-                    LogosText { text: "Bitcoin Wallet"; color: Theme.palette.text; font.pixelSize: 28; font.weight: Theme.typography.weightBold }
+                    LogosText { objectName: "walletTitle"; text: "Bitcoin Wallet"; color: Theme.palette.text; font.pixelSize: 28; font.weight: Theme.typography.weightBold }
                     LogosInfoButton {
                         objectName: "walletHelp"
                         title: "Bitcoin Wallet"
@@ -4068,7 +4068,6 @@ Item {
     readonly property string hrp: displayedNetwork === "mainnet" ? "bc" : (displayedNetwork === "regtest" ? "bcrt" : "tb")
     function openWallet(params) {
         root.pageAction()
-        root.keysNote = ""
         backend.openWallet(JSON.stringify(params))
     }
 

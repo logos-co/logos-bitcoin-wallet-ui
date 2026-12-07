@@ -30,7 +30,8 @@ intro: |
   its `accounts` answers a keystore wallet on each chain and a Keycard account with no card
   inserted, which the account picker names by its seed wallet and still opens: only sending needs
   the card. The keys app and the signer app are not installed, so
-  Basecamp answers both intents `unavailable`, and the stand-in plays the person: it never approves
+  intents_module answers both of the backend's asks `unavailable` (Basecamp opens every request at
+  once here, `--intents-attention immediate`), and the stand-in plays the person: it never approves
   the first open of a run, approves the next after 4 s, and picks a send's fate by its amount:
   0.0002 BTC is rejected, 0.0003 BTC expires unacknowledged, 0.0004 BTC goes out with an unknown
   outcome, 0.0005 BTC leaves change too small to spend (added to the fee when asked), and the first
@@ -72,7 +73,7 @@ sections:
       - title: "Open, receive, send to every outcome, speed up, close"
         ui_test:
           # LOGOS_NO_SCHEME_REGISTER: a test run leaves the machine's logos:// handler alone.
-          launch: "env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_FORCE_STDERR_LOGGING=1 QML_INSPECTOR_PORT=3768 LOGOS_NO_SCHEME_REGISTER=1 ./result-basecamp/bin/LogosBasecamp --module ./result-wallet --modules-dir ./tree/modules --user-dir ./userdir"
+          launch: "env QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_FORCE_STDERR_LOGGING=1 QML_INSPECTOR_PORT=3768 LOGOS_NO_SCHEME_REGISTER=1 ./result-basecamp/bin/LogosBasecamp --module ./result-wallet --modules-dir ./tree/modules --user-dir ./userdir --intents-attention immediate"
           qt_mcp: "result-mcp"
           launch_timeout: 300
           tests:
@@ -547,7 +548,7 @@ sections:
               property: "text"
               value: "Waiting for the Signer app"
               timeout: 5000
-            - name: "No keys app is installed: Basecamp answers the intent unavailable, and the app says what to do"
+            - name: "No keys app is installed: intents_module answers the backend's ask unavailable, and the app says what to do"
               action: expect_property
               find_value: "keysNote"
               property: "text"

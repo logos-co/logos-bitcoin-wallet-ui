@@ -51,7 +51,7 @@ sections:
     steps:
       - title: "Sources through the node module, then an open up to the keys app, withdrawn"
         ui_test:
-          launch: "env HOME=$PWD/real/home QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_FORCE_STDERR_LOGGING=1 QML_INSPECTOR_PORT=3768 LOGOS_NO_SCHEME_REGISTER=1 ./result-basecamp/bin/LogosBasecamp --module ./result-wallet --modules-dir ./real/tree/modules --user-dir ./real/userdir"
+          launch: "env HOME=$PWD/real/home QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_FORCE_STDERR_LOGGING=1 QML_INSPECTOR_PORT=3768 LOGOS_NO_SCHEME_REGISTER=1 ./result-basecamp/bin/LogosBasecamp --module ./result-wallet --modules-dir ./real/tree/modules --user-dir ./real/userdir --intents-attention immediate"
           qt_mcp: "result-mcp"
           launch_timeout: 300
           tests:
@@ -350,7 +350,7 @@ sections:
               property: "text"
               value: "Waiting for the Signer app"
               timeout: 10000
-            - name: "It raised wallets.unlock with the core's handle; no Signer app is installed"
+            - name: "Its backend asked for wallets.unlock with the core's handle; no Signer app is installed"
               action: expect_property
               find_value: "keysNote"
               property: "text"

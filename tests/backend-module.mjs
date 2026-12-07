@@ -1,7 +1,7 @@
 // The backend runs as the core module bitcoin_wallet_ui_backend ("backend": "module"): it is
-// loaded and restricted to this app, it reaches bitcoin_wallet_backend and signer_manager_module
-// (the doctests' stand-ins, which `nix run .#ui-tests` installs beside the app), and the view's
-// intents still go out on Basecamp's QML path. Run with `nix run .#ui-tests`.
+// loaded and restricted to this app, and it reaches bitcoin_wallet_backend and
+// signer_manager_module (the doctests' stand-ins, which `nix run .#ui-tests` installs beside the
+// app). Run with `nix run .#ui-tests`.
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
@@ -69,15 +69,6 @@ test("backend module: no stopped panel", async (app) => {
 test("backend module: no call refused for a stale token", async () => {
   const hit = sessionLog().split("\n").find((l) => /auth token not recognized|rejecting unauthorized call/.test(l));
   if (hit) throw new Error(`refused: ${hit}`);
-});
-
-// The view asks for its intents on Basecamp's QML path, where their released providers answer.
-// None is installed here, so Basecamp answers unavailable, and the view says so.
-test("backend module: the view's intents still go out on the QML path", async (app) => {
-  await evalOn(app, "root.manageNode()");
-  await waitForValue(app, "root.nodeAppNote", "The Bitcoin Node app is not installed.", "bitcoin.node.configure's answer");
-  await evalOn(app, "root.manageTor()");
-  await waitForValue(app, "root.torNote", "The Tor app is not installed.", "tor.manage's answer");
 });
 
 // bitcoin_wallet_backend lets only its custodians switch networks, open and close wallets and

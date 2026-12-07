@@ -16,6 +16,8 @@ logos_module(
     SOURCES
         src/bitcoin_wallet_ui_backend.h
         src/bitcoin_wallet_ui_backend.cpp
+        src/ask_book.h
+        src/ask_book.cpp
         src/qrcodegen.hpp
         src/qrcodegen.cpp
     INCLUDE_DIRS
