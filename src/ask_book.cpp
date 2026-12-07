@@ -37,7 +37,7 @@ bool AskBook::requested(int kind, int n, bool callOk, bool taken, const std::str
 
 bool AskBook::settled(int kind, int n, bool ok, const std::string &error) {
     Ask &a = m_asks[kind];
-    if (n != a.n || a.state != "waiting") return false;
+    if (n != a.n || a.state != "waiting" || m_closed) return false;
     if (ok) end(a, "ok", "");
     else {
         const std::string e = error.empty() ? "failed" : error;
@@ -48,6 +48,7 @@ bool AskBook::settled(int kind, int n, bool ok, const std::string &error) {
 
 std::vector<int> AskBook::restarted() {
     std::vector<int> ended;
+    if (m_closed) return ended;
     for (int k = 0; k < int(m_asks.size()); ++k) {
         if (m_asks[k].state != "waiting") continue;
         end(m_asks[k], "error", "failed");

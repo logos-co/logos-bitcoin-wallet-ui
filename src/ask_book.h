@@ -40,14 +40,15 @@ public:
                    const std::string &receipt, const std::string &error, std::vector<Withdraw> &withdraw);
 
     // The result of ask `n`: settled ok, or with `error` (cancelled, or any other). False when it is
-    // no longer the kind's newest, or no longer waiting: an ask ends once.
+    // no longer the kind's newest, no longer waiting, or the book is closed: an ask ends once, and
+    // nothing follows from one ending while the backend unloads.
     bool settled(int kind, int n, bool ok, const std::string &error);
 
     // intents_module no longer knows ask `n` (unknown_handle): it ends as failed.
     bool forgotten(int kind, int n) { return settled(kind, n, false, "failed"); }
 
     // intents_module started over, or went away for good: every ask it held ends as failed. The
-    // kinds that ended.
+    // kinds that ended; none once the book is closed.
     std::vector<int> restarted();
 
     // The backend unloads: every ask intents_module holds is withdrawn, and nothing more is asked.

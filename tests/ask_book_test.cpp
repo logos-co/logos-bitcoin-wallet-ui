@@ -142,6 +142,19 @@ static void a_stray_reply_leaves_the_count() {
     EXPECT(!b.requested(0, n, true, true, "d1", "r1", "", w) && b.requesting() == 0 && w.size() == 1);
 }
 
+// A result read, or a restart, arriving while the backend unloads ends nothing, so nothing follows
+// from it (such as reading the accounts again).
+static void nothing_ends_once_closed() {
+    AskBook b(2);
+    W w;
+    const int a = b.ask(0, "", w), c = b.ask(1, "", w);
+    EXPECT(b.requested(0, a, true, true, "d1", "r1", "", w) && b.requested(1, c, true, true, "d2", "r2", "", w));
+    b.close();
+    EXPECT(!b.settled(0, a, true, "") && !b.forgotten(1, c));
+    EXPECT(b.restarted().empty());
+    EXPECT(b.at(0).state == "waiting" && b.at(1).state == "waiting");
+}
+
 int main() {
     an_ask_ends_once();
     refused_or_unanswered();
@@ -152,6 +165,7 @@ int main() {
     closing_withdraws_everything();
     requests_count_until_answered();
     a_stray_reply_leaves_the_count();
+    nothing_ends_once_closed();
     if (failures) {
         std::fprintf(stderr, "%d failed\n", failures);
         return 1;

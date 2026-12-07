@@ -347,8 +347,8 @@ words it: the notes under Waiting for the Signer app, the review, Manage Tor… 
 Node, and the Keystore toast. A newer ask of a kind withdraws the older, whose late answer is
 dropped; an answer whose settled event is lost is read again every 15 s, and one intents_module no
 longer knows, or held when it started over, ends as `failed`; unloading the backend waits for the
-requests still in flight and withdraws what is still open (`src/ask_book.*`, checked by
-`nix flake check`: `ask-book`).
+requests still in flight and withdraws what is still open, and an answer arriving meanwhile
+changes nothing (`src/ask_book.*`, checked by `nix flake check`: `ask-book`).
 
 Basecamp opens a request at once only just after a click in this app's screen. The asks for an
 open's handle and a send's approval follow slow work (the open, the send being built), so one may
