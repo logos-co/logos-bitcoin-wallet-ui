@@ -1,7 +1,5 @@
 #include "bitcoin_wallet_ui_backend.h"
 
-#include <memory>
-
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QUrl>
@@ -1302,8 +1300,8 @@ void BitcoinWalletUiBackend::ask(AskKind kind, const QString &intent, const QJso
     std::vector<AskBook::Withdraw> older;
     const int n = m_asks.ask(kind, key.toStdString(), older);
     withdraw(older);
-    // No intents_module to ask yet: it ends as unavailable.
-    if (!isContextReady()) m_asks.requested(kind, n, false, false, {}, {}, {}, older);
+    // No intents_module to ask yet: it ends as unreachable. Unloading, it has already ended.
+    if (!isContextReady() && m_asks.at(kind).state == "asking") m_asks.requested(kind, n, false, false, {}, {}, {}, older);
     askChanged(kind);
     if (m_asks.at(kind).state != "asking") return;
     modules().bind_intents(kIntents).requestAsyncResult(intent, compact(params),
@@ -1316,6 +1314,7 @@ void BitcoinWalletUiBackend::ask(AskKind kind, const QString &intent, const QJso
                                                       r.value("receipt").toString().toStdString(),
                                                       r.value("error").toString().toStdString(), late);
                 withdraw(late);  // replaced, or the backend unloading, while intents_module took it
+                finishUnload();
                 if (!changed) return;
                 askChanged(kind);
                 if (m_asks.at(kind).state != "waiting") return;
@@ -1372,21 +1371,29 @@ void BitcoinWalletUiBackend::askChanged(int kind) {
 }
 
 // intents_module drops the requests, and any answer their providers still send.
-void BitcoinWalletUiBackend::withdraw(const std::vector<AskBook::Withdraw> &asks, std::function<void()> done) {
-    auto left = std::make_shared<int>(int(asks.size()));
-    if (asks.empty() || !isContextReady()) { if (done) done(); return; }
-    for (const AskBook::Withdraw &w : asks)
+void BitcoinWalletUiBackend::withdraw(const std::vector<AskBook::Withdraw> &asks) {
+    if (!isContextReady()) return;
+    for (const AskBook::Withdraw &w : asks) {
+        ++m_withdrawing;
         modules().bind_intents(kIntents).cancelAsync(QString::fromStdString(w.handle), QString::fromStdString(w.receipt),
-            [this, left, done](QString) {
-                if (--*left == 0 && done) QTimer::singleShot(0, this, done);
+            [this](QString) {
+                QTimer::singleShot(0, this, [this] { --m_withdrawing; finishUnload(); });
             },
             Timeout(kIntentCallMs / 5));
+    }
+}
+
+// Unloading ends once every request made has answered and what they opened is withdrawn.
+void BitcoinWalletUiBackend::finishUnload() {
+    if (!m_unloading || m_asks.requesting() > 0 || m_withdrawing > 0) return;
+    m_unloading = false;
+    unloadFinished();
 }
 
 LogosShutdown BitcoinWalletUiBackend::aboutToUnload() {
     m_askPoll.stop();
-    const std::vector<AskBook::Withdraw> open = m_asks.close();
-    if (open.empty()) return LogosShutdown::Synchronous;
-    withdraw(open, [this] { unloadFinished(); });
+    withdraw(m_asks.close());
+    if (m_asks.requesting() == 0 && m_withdrawing == 0) return LogosShutdown::Synchronous;
+    m_unloading = true;
     return LogosShutdown::Asynchronous;
 }

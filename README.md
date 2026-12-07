@@ -327,7 +327,8 @@ sources and rebroadcast, and knows them by caller name. Its release after 0.2.0 
 backend, `bitcoin_wallet_ui_backend`, by default; 0.2.0 knows only `bitcoin_wallet_ui`, the name
 this backend had in ui-host, and refuses those calls (`not authorized`). Reads still work. A
 `roles.json` saved on 0.2.0 names `bitcoin_wallet_ui`; the new `bitcoin_wallet_backend` reads it as
-naming this backend and logs the file's path.
+naming this backend and logs the file's path. A send asked under `bitcoin_wallet_ui` before the
+upgrade is still the app's own: the view asks the signer app for it.
 
 ## Intents
 
@@ -340,12 +341,14 @@ The backend asks for them through `intents_module` (`askAccountsManage`, `askOpe
 `askUnlockWallets`, `askSigningApproval`, `askTorManage`, `askNodeConfigure` in
 `src/bitcoin_wallet_ui.rep`); the view asks for none and answers none. Each kind reports its
 newest ask in its `*AskJson`: `asking`, `waiting`, then `refused` (intents_module would not take
-it), `ok`, `error` or `cancelled`, with the error and the handle asked about. The view words it:
-the notes under Waiting for the Signer app, the review, Manage Tor… and Open Bitcoin Node, and
-the Keystore toast. A newer ask of a kind withdraws the older, whose late answer is dropped; an
-answer whose settled event is lost is read again every 15 s, and one intents_module no longer
-knows, or held when it started over, ends as `failed`; unloading the backend withdraws what is
-still open (`src/ask_book.*`, checked by `nix flake check`: `ask-book`).
+it), `ok`, `error` or `cancelled`, with the error and the handle asked about; a request call that
+fails or times out ends as `unreachable`, worded "Could not ask …", not as a missing app. The view
+words it: the notes under Waiting for the Signer app, the review, Manage Tor… and Open Bitcoin
+Node, and the Keystore toast. A newer ask of a kind withdraws the older, whose late answer is
+dropped; an answer whose settled event is lost is read again every 15 s, and one intents_module no
+longer knows, or held when it started over, ends as `failed`; unloading the backend waits for the
+requests still in flight and withdraws what is still open (`src/ask_book.*`, checked by
+`nix flake check`: `ask-book`).
 
 Basecamp opens a request at once only just after a click in this app's screen. The asks for an
 open's handle and a send's approval follow slow work (the open, the send being built), so one may

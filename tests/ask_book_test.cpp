@@ -38,8 +38,9 @@ static void refused_or_unanswered() {
     EXPECT(b.requested(0, n, true, false, "", "", "not_declared", w) && b.at(0).state == "refused" && b.at(0).error == "not_declared");
     n = b.ask(0, "", w);
     EXPECT(b.requested(0, n, true, false, "", "", "", w) && b.at(0).state == "refused" && b.at(0).error == "failed");
+    // The call itself failed or timed out: nothing says the provider is missing.
     n = b.ask(0, "", w);
-    EXPECT(b.requested(0, n, false, false, "", "", "", w) && b.at(0).state == "error" && b.at(0).error == "unavailable");
+    EXPECT(b.requested(0, n, false, false, "", "", "", w) && b.at(0).state == "error" && b.at(0).error == "unreachable");
     EXPECT(w.empty());
 }
 
@@ -113,6 +114,34 @@ static void closing_withdraws_everything() {
     EXPECT(b.at(0).state == "error" && b.at(0).error == "unavailable" && w.empty());
 }
 
+// Each request made counts until its reply comes, replaced or not; unloading waits for them.
+static void requests_count_until_answered() {
+    AskBook b(2);
+    W w;
+    const int first = b.ask(0, "", w), second = b.ask(0, "", w), c = b.ask(1, "", w);
+    EXPECT(b.requesting() == 3);
+    EXPECT(!b.requested(0, first, true, true, "d1", "r1", "", w) && b.requesting() == 2);
+    EXPECT(b.requested(1, c, false, false, "", "", "", w) && b.requesting() == 1);
+    EXPECT(b.close().empty() && b.requesting() == 1);  // the newest is still in flight
+    w.clear();
+    EXPECT(!b.requested(0, second, true, true, "d2", "r2", "", w) && b.requesting() == 0);
+    EXPECT(w.size() == 1 && w[0].handle == "d2");
+    b.ask(0, "", w);  // closed: nothing is requested
+    EXPECT(b.requesting() == 0);
+}
+
+// A reply for a request never made, or answered already, counts nothing off another in flight.
+static void a_stray_reply_leaves_the_count() {
+    AskBook b(1);
+    W w;
+    const int n = b.ask(0, "", w);
+    b.close();
+    b.ask(0, "", w);  // closed: ends at once, nothing requested
+    EXPECT(!b.requested(0, n + 1, false, false, "", "", "", w) && b.requesting() == 1);
+    EXPECT(!b.requested(0, n, true, true, "d1", "r1", "", w) && b.requesting() == 0 && w.size() == 1);
+    EXPECT(!b.requested(0, n, true, true, "d1", "r1", "", w) && b.requesting() == 0 && w.size() == 1);
+}
+
 int main() {
     an_ask_ends_once();
     refused_or_unanswered();
@@ -121,6 +150,8 @@ int main() {
     a_restart_fails_what_intents_module_held();
     a_forgotten_ask_fails();
     closing_withdraws_everything();
+    requests_count_until_answered();
+    a_stray_reply_leaves_the_count();
     if (failures) {
         std::fprintf(stderr, "%d failed\n", failures);
         return 1;

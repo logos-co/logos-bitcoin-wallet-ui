@@ -399,10 +399,12 @@ Item {
     // How the newest ask to the Tor app, or the Bitcoin Node app, ended when it did not go through.
     readonly property string torNote: askFailed(torAsk) && torAsk.state !== "cancelled"
                                       ? (torAsk.error === "unavailable" ? "The Tor app is not installed."
-                                                                        : "That request did not go through (" + torAsk.error + ").") : ""
+                                         : torAsk.error === "unreachable" ? "Could not ask the Tor app. Try again."
+                                         : "That request did not go through (" + torAsk.error + ").") : ""
     readonly property string nodeAppNote: askFailed(nodeAsk) && nodeAsk.state !== "cancelled"
                                           ? (nodeAsk.error === "unavailable" ? "The Bitcoin Node app is not installed."
-                                                                             : "That request did not go through (" + nodeAsk.error + ").") : ""
+                                             : nodeAsk.error === "unreachable" ? "Could not ask the Bitcoin Node app. Try again."
+                                             : "That request did not go through (" + nodeAsk.error + ").") : ""
     // A failed server probe can explain why Kyoto is peerless too: both use this proxy.
     // Match a proxy connection failure, not a remote server refusing or timing out over Tor.
     readonly property var torFailureSource: sourceList.find(function (s) {
@@ -680,8 +682,8 @@ Item {
     readonly property string sendState: sendOpen ? (send.state || "") : ""
     readonly property bool sendLive: sendState === "preparing" || sendState === "awaiting_approval" || sendState === "committing"
     readonly property bool sendSettled: sendOpen && !sendLive
-    // The app's own send: asked by its backend.
-    readonly property bool ownSend: !send.requester || send.requester === "bitcoin_wallet_ui_backend"
+    // The app's own send: asked by its backend, or by the view before the backend became a module.
+    readonly property bool ownSend: !send.requester || send.requester === "bitcoin_wallet_ui_backend" || send.requester === "bitcoin_wallet_ui"
     readonly property var summary: send.summary ? send.summary : null
     readonly property string approvalHandle: sendState === "awaiting_approval" ? (send.approvalHandle || "") : ""
     // The review before a request exists: what the form says, and the request it would make.
@@ -706,7 +708,8 @@ Item {
     }
     // A new request clears the settled send first; closing at once would make the review flicker.
     Timer { id: sendGoneTimer; interval: 600; onTriggered: if (root.sendId === "" && !root.reviewDraft) reviewSheet.close() }
-    onApprovalHandleChanged: if (root.approvalHandle !== "" && root.ownSend && root.approvalHandle !== root.signerAskedFor) root.askSigner()
+    onApprovalHandleChanged: if (root.approvalHandle !== "" && root.ownSend && root.approvalHandle !== root.signerAskedFor
+                                 && root.approvalHandle !== root.signingAsk.key) root.askSigner()
     property string lastSendState: ""
     onSendStateChanged: {
         // Read sendState itself: the bindings built on it may not have caught up inside this handler.
@@ -748,6 +751,7 @@ Item {
                                        ? keysNoteFor(openAsk.error) : ""
     function keysNoteFor(error) {
         if (error === "unavailable") return "The Signer app is not installed here. Install it, open it, and allow the request in its Wallets tab."
+        if (error === "unreachable") return "Could not ask the Signer app. Ask again, or cancel."
         // Basecamp's prompt declined, or the Signer app left without deciding: both answer cancelled.
         if (error === "cancelled") return "The Signer app was not opened, or was left without a decision. Ask again, or cancel."
         if (error === "rejected") return "You declined in the Signer app."
@@ -770,6 +774,7 @@ Item {
                                          ? signerNoteFor(signingAsk.error) : ""
     function signerNoteFor(error) {
         if (error === "unavailable") return "The signer app is not installed here. Open it within 60 s to approve or reject this send, or cancel it."
+        if (error === "unreachable") return "Could not ask the signer app. Open it again, or cancel the send."
         if (error === "cancelled") return "The signer app was not opened, or was left without a decision. Open it to approve or reject this send, or cancel it."
         if (error === "timeout") return "The signer app did not answer. Open it again, or cancel the send."
         return "Could not reach the signer app (" + error + ")."

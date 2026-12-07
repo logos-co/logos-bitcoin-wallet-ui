@@ -1,6 +1,8 @@
 #pragma once
 
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 // The asks an app's backend sends through intents_module, one kind at a time: only the newest of
@@ -29,10 +31,11 @@ public:
     // holds it, goes into `withdraw`. Once closed, the ask ends at once as an error, unavailable.
     int ask(int kind, const std::string &key, std::vector<Withdraw> &withdraw);
 
-    // intents_module's reply to request() for ask `n`: the call failed (`callOk` false: no
-    // intents_module, unavailable), it refused (`taken` false, with `error`), or it took the ask.
+    // intents_module's reply to request() for ask `n`, one per request made: the call failed
+    // (`callOk` false: no intents_module, unreachable), it refused (`taken` false, with `error`), or
+    // it took the ask.
     // False, changing nothing, when `n` is no longer the kind's newest or the book is closed; a
-    // taken one then goes into `withdraw`.
+    // taken one then goes into `withdraw`. False, and nothing to withdraw, for a request not made.
     bool requested(int kind, int n, bool callOk, bool taken, const std::string &handle,
                    const std::string &receipt, const std::string &error, std::vector<Withdraw> &withdraw);
 
@@ -50,6 +53,8 @@ public:
     // The backend unloads: every ask intents_module holds is withdrawn, and nothing more is asked.
     std::vector<Withdraw> close();
     bool closed() const { return m_closed; }
+    // Requests made whose reply hasn't come: unloading waits for them, to withdraw what they open.
+    int requesting() const { return int(m_requesting.size()); }
 
     // The kind of the ask intents_module holds under `handle`; -1 for none.
     int kindOf(const std::string &handle) const;
@@ -61,4 +66,5 @@ private:
 
     std::vector<Ask> m_asks;
     bool m_closed = false;
+    std::set<std::pair<int, int>> m_requesting;  // (kind, n)
 };

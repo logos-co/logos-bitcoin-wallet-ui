@@ -644,6 +644,8 @@ Item {
         function (v) {
             expect("keys asked once", fake.count("askOpenApproval"), 1)
             expect("keys note", String(prop("keysNote", "text")).indexOf("The Signer app is not installed") === 0, true)
+            fake.settle("openAskJson", 1, "error", "unreachable", "sma_t1")
+            expect("...not 'not installed' when the request itself failed", prop("keysNote", "text"), "Could not ask the Signer app. Ask again, or cancel.")
             find(view.item, "cancelOpenButton", 0).clicked()
             expect("cancel closes", fake.count("closeWallet"), 1)
             fake.pendingJobKind = ""
@@ -980,6 +982,8 @@ Item {
             expect("cancel offered", shown("cancelSendButton"), true)
             fake.settle("signingAskJson", 1, "error", "unavailable", "smh_1")
             expect("the signer note", prop("signerNote", "text"), "The signer app is not installed here. Open it within 60 s to approve or reject this send, or cancel it.")
+            fake.settle("signingAskJson", 1, "error", "unreachable", "smh_1")
+            expect("...not 'not installed' when the request itself failed", prop("signerNote", "text"), "Could not ask the signer app. Open it again, or cancel the send.")
             fake.sendStatusJson = JSON.stringify({ requestId: "s1", kind: "send", state: "failed", errorCode: "expired", requester: "bitcoin_wallet_ui_backend",
                 error: "expired: nobody acknowledged the approval within 60 s; request the send again", summary: { recipients: [], change: [] } })
         },
@@ -1041,6 +1045,26 @@ Item {
             expect("another app's send is not its own", v.ownSend, false)
             expect("no intent for another app's send", fake.count("askSigningApproval"), 1)
             expect("foreign shows", shown("askSignerButton"), true)
+            // Asked by the view before the backend became a module.
+            fake.sendRequestId = "s4"
+            fake.sendStatusJson = JSON.stringify({ requestId: "s4", kind: "send", state: "awaiting_approval", requester: "bitcoin_wallet_ui", approvalHandle: "smh_4" })
+        },
+        function (v) {
+            expect("a send under the old name is its own", v.ownSend, true)
+            expect("...so its signer is asked", fake.last("askSigningApproval"), ["askSigningApproval", "smh_4"])
+            expect("...and the review says so", prop("askSignerButton", "text"), "Open the signer again")
+            // A view loaded again over a backend already asking about the send: no new ask.
+            fake.settle("signingAskJson", 2, "waiting", "", "smh_4")
+            fake.sendRequestId = ""
+            fake.sendStatusJson = "{}"
+            v.signerAskedFor = ""
+        },
+        function (v) {
+            fake.sendRequestId = "s4"
+            fake.sendStatusJson = JSON.stringify({ requestId: "s4", kind: "send", state: "awaiting_approval", requester: "bitcoin_wallet_ui_backend", approvalHandle: "smh_4" })
+        },
+        function (v) {
+            expect("the backend's ask isn't made again", [v.signerAskedFor, fake.count("askSigningApproval")], ["", 2])
             fake.sendRequestId = ""
             fake.sendStatusJson = "{}"
             v.selectTab(3)
@@ -1894,6 +1918,8 @@ Item {
             expect("...says nothing when the person cancelled", prop("torNote", "text"), "")
             fake.settle("torAskJson", 2, "error", "unavailable")
             expect("...and says when the Tor app is missing", prop("torNote", "text"), "The Tor app is not installed.")
+            fake.settle("torAskJson", 3, "error", "unreachable")
+            expect("...but not when the request itself failed", prop("torNote", "text"), "Could not ask the Tor app. Try again.")
             fake.healthJson = JSON.stringify({ overall: "offline", sources: [],
                 tor: { state: "ready", progress: 100, detail: "", socks: null, answered: true } })
         },
@@ -2312,6 +2338,8 @@ Item {
             expect("...says when intents_module refused it", vis("nodeAppNote") ? vis("nodeAppNote").text : "", "That request did not go through (failed).")
             fake.settle("nodeAskJson", 2, "error", "unavailable")
             expect("...and says when the app is missing", vis("nodeAppNote") ? vis("nodeAppNote").text : "", "The Bitcoin Node app is not installed.")
+            fake.settle("nodeAskJson", 3, "error", "unreachable")
+            expect("...but not when the request itself failed", vis("nodeAppNote") ? vis("nodeAppNote").text : "", "Could not ask the Bitcoin Node app. Try again.")
             v.chainPicked = ""
             v.nodePlacePicked = ""
             all.clicked()

@@ -10,11 +10,13 @@ int AskBook::ask(int kind, const std::string &key, std::vector<Withdraw> &withdr
     a.error.clear();
     a.state = "asking";
     if (m_closed) end(a, "error", "unavailable");
+    else m_requesting.insert({kind, a.n});
     return a.n;
 }
 
 bool AskBook::requested(int kind, int n, bool callOk, bool taken, const std::string &handle,
                         const std::string &receipt, const std::string &error, std::vector<Withdraw> &withdraw) {
+    if (!m_requesting.erase({kind, n})) return false;
     Ask &a = m_asks[kind];
     const bool took = callOk && taken && !handle.empty();
     if (n != a.n || a.state != "asking" || m_closed) {
@@ -22,7 +24,7 @@ bool AskBook::requested(int kind, int n, bool callOk, bool taken, const std::str
         return false;
     }
     if (!callOk) {
-        end(a, "error", "unavailable");
+        end(a, "error", "unreachable");
     } else if (!took) {
         end(a, "refused", error.empty() ? "failed" : error);
     } else {

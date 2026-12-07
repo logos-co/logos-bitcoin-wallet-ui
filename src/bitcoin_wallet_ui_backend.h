@@ -142,7 +142,8 @@ private:
     void ask(AskKind kind, const QString &intent, const QJsonObject &params, const QString &key = {});
     void fetchAsk(int kind);
     void askChanged(int kind);
-    void withdraw(const std::vector<AskBook::Withdraw> &asks, std::function<void()> done = {});
+    void withdraw(const std::vector<AskBook::Withdraw> &asks);
+    void finishUnload();
 
     QTimer m_readPoll;
     QTimer m_jobPoll;
@@ -170,6 +171,8 @@ private:
     // { unused, gapLimit } when New address met the gap limit; empty otherwise.
     QJsonObject m_receiveGap;
     AskBook m_asks{AskKinds};
+    int m_withdrawing = 0;  // cancels sent to intents_module, not answered yet
+    bool m_unloading = false;
     // Reads the waiting asks' results again, for a settled event that never came.
     QTimer m_askPoll;
 };
