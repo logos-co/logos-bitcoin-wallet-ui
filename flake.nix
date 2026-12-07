@@ -45,7 +45,8 @@
         in apps // {
           ui-tests = {
             type = "app";
-            # tests/intents.mjs opens a wallet first: more than the default 120 s a file.
+            # tests/intents.mjs and tests/narrow-width-open.mjs open a wallet first: more than the
+            # default 120 s a file.
             # The provider stands in for the apps the backend asks. Every request opens only just
             # after a click in the app's screen, as for an app that doesn't ship with Basecamp
             # (standalone mode counts the app as one that does): tests/intents.mjs clicks.

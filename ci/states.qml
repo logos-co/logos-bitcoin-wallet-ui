@@ -2158,7 +2158,8 @@ Item {
             expect("Open Node opens the sheet", prop("networkSheet", "visible"), true)
             // First visit: the quick screen, one primary action, no footer; Customise opens the full settings.
             expect("...on the quick screen", [prop("networkSheet", "quick"), vis("quickSetupRecommended") !== null,
-                   vis("quickSetupCustomise") !== null, shown("networkSheetDone")], [true, true, true, false])
+                   vis("quickSetupCustomise") !== null, vis("networkSheetDone") !== null, find(view.item, "networkSheet", 0).footer.visible],
+                   [true, true, true, false, false])
             vis("quickSetupCustomise").clicked()
             expect("...saying it isn't saved", vis("nodeSetupSheetNotice") ? vis("nodeSetupSheetNotice").title : "", "Not saved for regtest yet")
             expect("...for this network", vis("chainNetworkLine") ? vis("chainNetworkLine").text : "", "For regtest. Each network has its own setting.")

@@ -375,6 +375,12 @@ building Basecamp.
   view shows how it ended; a newer ask withdraws the older. Basecamp opens a request only just
   after a click in the app's screen, so each ask follows a real click; one made with no click
   waits unseen, and Ask again opens it. `nix run .#ui-tests` installs the provider beside the app.
+- `narrow-width.mjs`: at a phone's width the screens before a wallet opens fit, no text paints
+  past its box, the Network sheet and the account dropdown are bottom sheets, and widened again
+  nothing is; a choice's long note scrolls in its sheet on a short phone; a choice answers taps on
+  itself, not on the rest of its line.
+- `narrow-width-open.mjs`: the same with a wallet open, every tab, banner and sheet. It opens one
+  first, which takes the custodian calls.
 
 ## Checks
 
@@ -389,6 +395,9 @@ SPECS=basecamp-e2e OUT=/a/big/disk doctests/run.sh                             #
 SPECS=basecamp-e2e-kyoto OUT=/a/big/disk2 doctests/run.sh                      # ...with Kyoto deciding the chain
 SPECS=basecamp-e2e-node OUT=/a/big/disk3 doctests/run.sh                       # ...with the local node
 ```
+
+CI runs the three QML checks twice: against the design system Basecamp master ships, and against
+Basecamp 0.4.0's (b632215), the oldest Basecamp the view supports.
 
 `ci/states.qml` drives the pure sync, send and activity functions through every state a live
 wallet will not hold on demand, then renders the view against a fake backend; that includes the
