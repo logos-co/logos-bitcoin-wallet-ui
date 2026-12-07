@@ -19,7 +19,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-pub const APP: &str = "bitcoin_wallet_ui";
+/// The wallet app's backend, the core module the real backend's gate admits as its default custodian.
+pub const APP: &str = "bitcoin_wallet_ui_backend";
 /// Amounts, in satoshis, that pick a send's fate; any other amount is approved and sent.
 pub const REJECTED_SAT: u64 = 20_000;
 pub const EXPIRED_SAT: u64 = 30_000;
@@ -33,6 +34,7 @@ pub const MAY_HAVE_LEFT: &str = "the transaction may have left: rebroadcast it o
 pub const ABANDONED: &str = "Abandoned: its coins are free to spend again. If the original transaction still confirms, a later send from those coins will fail; if a later send confirms first, it replaces the original.";
 pub const LOCKED: &str = "source settings are locked while a wallet is open; close it first";
 pub const TOR_USES: [&str; 3] = ["all", "identifying", "none"];
+pub const LOCAL_SENDS: [&str; 2] = ["servers", "node"];
 
 const VSIZE: u64 = 141;
 const COIN_SAT: u64 = 10_000_000;
@@ -196,6 +198,8 @@ pub struct Sim {
     proxy: String,
     /// "Use Tor for" by network, and whether the person has chosen it there.
     tor_use: BTreeMap<String, (String, bool)>,
+    /// With your own node, where payments go by network (servers or node), and whether chosen.
+    local_sends: BTreeMap<String, (String, bool)>,
     wallets: Vec<Value>,
     /// Receive addresses revealed, by network and group, in index order.
     revealed: BTreeMap<String, Vec<Revealed>>,
@@ -497,6 +501,7 @@ impl Sim {
             sources: BTreeMap::new(),
             proxy: "tor".into(),
             tor_use: BTreeMap::new(),
+            local_sends: BTreeMap::new(),
             wallets: vec![],
             revealed: BTreeMap::new(),
             asked: false,
@@ -894,7 +899,7 @@ impl Sim {
         let exposes: Vec<Value> = list.iter().filter(|v| in_use(v) && v["history"] == true && v["kind"] == "electrum").map(named).collect();
         let without: Vec<Value> = list.iter().filter(|v| in_use(v) && v["kind"] != "local" && v["route"] == "direct" && v["lan"] != true).map(named).collect();
         json!({"ok": true, "network": net, "configured": true, "walletOpen": self.locked(), "proxy": self.proxy,
-               "torUse": self.tor_of().0, "torUseChosen": self.tor_of().1,
+               "torUse": self.tor_of().0, "torUseChosen": self.tor_of().1, "sends": self.sends_of(),
                "sources": list, "exposes": exposes, "withoutTor": without})
     }
 
@@ -923,7 +928,7 @@ impl Sim {
             .collect();
         let mut out = json!({"ok": true, "network": net, "configured": true,
                              "pending": false, "sources": rows, "tor": self.tor_health(),
-                             "torUse": self.tor_of().0, "torUseChosen": self.tor_of().1});
+                             "torUse": self.tor_of().0, "torUseChosen": self.tor_of().1, "sends": self.sends_of()});
         if self.open() {
             let wallet: Vec<Value> = list
                 .iter()
@@ -1609,6 +1614,48 @@ impl Sim {
         }
         self.proxy = p.into();
         json!({"ok": true, "proxy": self.proxy})
+    }
+
+    /// The shown network's Sending payments, as the node module carries it: `{ localSends,
+    /// localSendsChosen, localSendsRecommended, sendServers }`; servers, not chosen, until set.
+    fn sends_of(&self) -> Value {
+        let net = self.net();
+        let (via, chosen) = self.local_sends.get(&net).cloned().unwrap_or_else(|| ("servers".into(), false));
+        let servers: Vec<Value> = self.sources.get(&net).map(|l| {
+            l.iter().filter(|s| s.kind == "electrum" && s.enabled)
+                .map(|s| json!({"id": s.id, "url": s.url, "operator": s.operator})).collect()
+        }).unwrap_or_default();
+        json!({"localSends": via, "localSendsChosen": chosen, "localSendsRecommended": "servers", "sendServers": servers})
+    }
+
+    /// Sending payments on the active network: servers or node. Refused while a wallet is open,
+    /// as the node module does. Answers `{ ok, network, localSends, localSendsChosen,
+    /// localSendsRecommended, sendServers }`.
+    pub fn set_local_sends(&mut self, via: &str) -> Value {
+        if self.locked() {
+            return json!({"ok": false, "error": LOCKED});
+        }
+        let v = via.trim();
+        if !LOCAL_SENDS.contains(&v) {
+            return json!({"ok": false, "error": "invalid parameters: localSends must be servers or node"});
+        }
+        let net = self.net();
+        self.local_sends.insert(net.clone(), (v.into(), true));
+        let mut out = self.sends_of();
+        out["ok"] = json!(true);
+        out["network"] = json!(net);
+        out
+    }
+
+    /// Whether `who` may cancel the send `id`, as the real gate decides: a custodian, or the
+    /// module that asked for it. A send with no requester is the custodian's, and an unknown one
+    /// is refused like a foreign one, so ids can't be probed.
+    pub fn may_cancel(&self, id: &str, who: &str, custodian: bool) -> bool {
+        if custodian {
+            return true;
+        }
+        let owner = id.trim().strip_prefix('s').and_then(|n| n.parse::<u64>().ok()).and_then(|n| self.sends.get(&n)).map(|s| s.requester.as_str());
+        owner.is_some_and(|o| !o.is_empty() && o == who)
     }
 
     /// The shown network's "Use Tor for": identifying and not chosen until set.
@@ -2518,6 +2565,38 @@ mod tests {
         assert_eq!((sim.sources()["torUse"].clone(), sim.sources()["torUseChosen"].clone()), (json!("identifying"), json!(false)));
         let (mut sim, _) = opened("signet");
         assert_eq!(sim.set_tor_use("identifying")["error"], LOCKED);
+    }
+
+    #[test]
+    fn sending_payments_per_network_and_locked_while_open() {
+        let mut sim = Sim::new(false, Instant::now());
+        let s = sim.sources()["sends"].clone();
+        assert_eq!((s["localSends"].clone(), s["localSendsChosen"].clone()), (json!("servers"), json!(false)));
+        assert!(sim.set_local_sends("pigeon")["error"].as_str().unwrap().contains("servers or node"));
+        let r = sim.set_local_sends("node");
+        assert_eq!((r["ok"].clone(), r["localSends"].clone(), r["localSendsChosen"].clone(), r["network"].clone()),
+                   (json!(true), json!("node"), json!(true), json!(sim.active())));
+        assert!(r["sendServers"].is_array() && r["localSendsRecommended"] == "servers");
+        assert_eq!(sim.source_health(0)["sends"]["localSends"], "node");
+        let other = if sim.active() == "signet" { "testnet4" } else { "signet" };
+        sim.set_active_network(other);
+        assert_eq!(sim.sources()["sends"]["localSendsChosen"], false, "another network asks on its own");
+        let (mut sim, _) = opened("signet");
+        assert_eq!(sim.set_local_sends("node")["error"], LOCKED);
+    }
+
+    #[test]
+    fn a_send_is_cancelled_by_its_requester_or_a_custodian_only() {
+        let (mut sim, t) = opened("signet");
+        let t = run(&mut sim, t, 30);
+        let mut ev = vec![];
+        let r = sim.request("send", "some_dapp", r#"{"recipients":[{"address":"tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx","amountSat":"30000"}],"feeRate":2}"#, t, &mut ev);
+        let id = r["requestId"].as_str().unwrap_or_else(|| panic!("no send: {r}")).to_string();
+        assert!(sim.may_cancel(&id, "some_dapp", false), "its requester");
+        assert!(sim.may_cancel(&id, APP, true), "a custodian");
+        assert!(!sim.may_cancel(&id, "other_dapp", false), "anyone else");
+        assert!(!sim.may_cancel("s999", "some_dapp", false), "an unknown send");
+        assert!(sim.may_cancel("s999", APP, true), "a custodian learns it is unknown");
     }
 
     #[test]

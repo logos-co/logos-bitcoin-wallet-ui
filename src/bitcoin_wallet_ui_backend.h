@@ -11,12 +11,14 @@
 #include <QTimer>
 
 #include "rep_bitcoin_wallet_ui_source.h"
-#include "logos_ui_plugin_context.h"
+#include "logos_module_context.h"
+#include "ask_book.h"
 
 // The Bitcoin wallet's C++ half: every bitcoin_wallet_backend call is made here; the QML renders.
-// Reads are asynchronous, one of a kind at a time; user actions answer at once.
+// Reads are asynchronous, one of a kind at a time; user actions answer at once. Runs as the core
+// module bitcoin_wallet_ui_backend ("backend": "module").
 class BitcoinWalletUiBackend : public BitcoinWalletUiSimpleSource,
-                               public LogosUiPluginContext
+                               public LogosModuleContext
 {
 public:
     void refresh() override;
@@ -60,8 +62,17 @@ public:
     void probeSource(QString sourceId) override;
     QString descriptors() override;
 
+    void askAccountsManage() override;
+    void askOpenApproval(QString openHandle) override;
+    void askUnlockWallets(QString walletIdsJson) override;
+    void askSigningApproval(QString approvalHandle) override;
+    void askTorManage() override;
+    void askNodeConfigure(QString network) override;
+
 protected:
     void onContextReady() override;
+    // Withdraws the asks still open, so none waits in intents_module for a backend that is gone.
+    LogosShutdown aboutToUnload() override;
 
 private:
     QString addServer(QString address, QString kind, QString name, const QJsonObject &credentials, bool tor = true);
@@ -126,6 +137,15 @@ private:
     void adoptSends(const QJsonObject &reply);
     QString editSources(const std::function<QString(QJsonArray &)> &edit);
 
+    // One ask of each kind at a time (m_asks), reported in its *AskJson.
+    enum AskKind { AccountsAsk, OpenAsk, UnlockAsk, SigningAsk, TorAsk, NodeAsk, AskKinds };
+    void ask(AskKind kind, const QString &intent, const QJsonObject &params, const QString &key = {});
+    void fetchAsk(int kind);
+    void askChanged(int kind);
+    void endLapsedAsks();
+    void withdraw(const std::vector<AskBook::Withdraw> &asks);
+    void finishUnload();
+
     QTimer m_readPoll;
     QTimer m_jobPoll;
     QTimer m_sendPoll;
@@ -151,4 +171,9 @@ private:
     QString m_receiveAmount;
     // { unused, gapLimit } when New address met the gap limit; empty otherwise.
     QJsonObject m_receiveGap;
+    AskBook m_asks{AskKinds};
+    int m_withdrawing = 0;  // cancels sent to intents_module, not answered yet
+    bool m_unloading = false;
+    // Reads the waiting asks' results again, for a settled event that never came.
+    QTimer m_askPoll;
 };

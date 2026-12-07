@@ -8,11 +8,15 @@
   "description": "The Bitcoin wallet: the confirmed balance and what is still on its way, sends approved in the signer app, a fresh receive address with a BIP21 QR, activity that says what each transaction was for, and the sources the wallet reads the chain from. Accounts come from signer_manager; Keystore handles creation, restoration and opening approval. This app holds no key material.",
   "author": "Logos Core Team",
   "main": "bitcoin_wallet_ui_plugin",
+  "backend": "module",
   "icon": "src/icons/bitcoin_wallet.png",
   "view": "qml/BitcoinWalletView.qml",
   "dependencies": [
     { "name": "bitcoin_wallet_backend", "version": "~0.2.0" },
     { "name": "signer_manager_module", "version": "~0.2.0" }
+  ],
+  "interface_dependencies": [
+    { "name": "intents", "file": "contracts/intents.lidl", "input": "logos-intents-module" }
   ],
   "dependency_overrides": {
     "bitcoin_wallet_backend": {

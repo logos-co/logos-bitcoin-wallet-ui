@@ -5,7 +5,7 @@ project_name: logos-bitcoin-wallet-ui
 # handle for the keys app. HOME is the run's own.
 
 intro: |
-  The app against the modules it ships with: bitcoin_wallet_backend 5ccc2b1,
+  The app against the modules it ships with: bitcoin_wallet_backend 0df3b7e,
   bitcoin_wallet_core_module 35f09b2, bitcoin_node_module c879cd4, signer_manager_module d2548c6
   and keystore_module 1f3d62f. The node module's own sources for signet, a server of your own
   added and given History through the app, a TLS server of your own whose self-signed certificate
@@ -23,7 +23,7 @@ sections:
           set -eu
           nix build 'github:logos-co/logos-basecamp#app-standalone' --no-write-lock-file -o result-basecamp
           nix build 'github:logos-co/logos-qt-mcp' --no-write-lock-file -o result-mcp
-          nix build 'github:logos-co/logos-bitcoin-wallet-backend/7ce6e503cd65116d39b536c67751fa7f1a889773#install' -o result-real-backend
+          nix build 'github:logos-co/logos-bitcoin-wallet-backend/0df3b7ea3e4cc39a008396a562a9b6c921ed6d3b#install' -o result-real-backend
           nix build 'github:logos-co/logos-bitcoin-wallet-core-module/c356d2662d363554e35e49660b6badf05cf2c09f#install' -o result-real-core
           nix build 'github:logos-co/logos-bitcoin-node-module/56e4bda1c3e37df409e71177cf11ac1825dd488b#install' -o result-real-node
           nix build 'github:logos-co/logos-signer-manager-module/bd5c84d21ced71246c4bf44d137aa1c597496fb0#install' -o result-real-manager
@@ -51,7 +51,7 @@ sections:
     steps:
       - title: "Sources through the node module, then an open up to the keys app, withdrawn"
         ui_test:
-          launch: "env HOME=$PWD/real/home QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_FORCE_STDERR_LOGGING=1 QML_INSPECTOR_PORT=3768 LOGOS_NO_SCHEME_REGISTER=1 ./result-basecamp/bin/LogosBasecamp --module ./result-wallet --modules-dir ./real/tree/modules --user-dir ./real/userdir"
+          launch: "env HOME=$PWD/real/home QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_FORCE_STDERR_LOGGING=1 QML_INSPECTOR_PORT=3768 LOGOS_NO_SCHEME_REGISTER=1 ./result-basecamp/bin/LogosBasecamp --module ./result-wallet --modules-dir ./real/tree/modules --user-dir ./real/userdir --intents-attention immediate"
           qt_mcp: "result-mcp"
           launch_timeout: 300
           tests:
@@ -350,7 +350,7 @@ sections:
               property: "text"
               value: "Waiting for the Signer app"
               timeout: 10000
-            - name: "It raised wallets.unlock with the core's handle; no Signer app is installed"
+            - name: "Its backend asked for wallets.unlock with the core's handle; no Signer app is installed"
               action: expect_property
               find_value: "keysNote"
               property: "text"

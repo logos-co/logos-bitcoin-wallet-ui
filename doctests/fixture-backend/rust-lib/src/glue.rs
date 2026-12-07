@@ -99,6 +99,10 @@ pub trait BitcoinWalletBackendModule: Send + Sync + 'static {
     /// CUSTODIAN. "Use Tor for": all, identifying or none, relayed to the node module, which marks it
     /// chosen. Refused while a wallet is open. `{ ok, torUse, torUseChosen }`.
     fn set_tor_use(&self, mode: String) -> String;
+    /// CUSTODIAN. With your own node, where the active network's payments go: `servers` (public
+    /// Electrum servers over Tor) or `node`. `{ ok, network, localSends, localSendsChosen,
+    /// localSendsRecommended, sendServers }`. Refused while a wallet is open.
+    fn set_local_sends(&self, via: String) -> String;
     /// CUSTODIAN. Clears a suspect mark in the node module and, with a wallet open, in the core.
     fn clear_suspect(&self, source_id: String) -> String;
     /// CUSTODIAN. `{ network, peers: [host[:port]] }`, at most 64: Kyoto's own peers, which replace the
@@ -157,7 +161,7 @@ pub struct BitcoinWalletBackendModuleImpl {
     ticker: Mutex<Option<JoinHandle<()>>>,
 }
 
-/// The custodian gate the real backend keeps: the wallet app is its default custodian.
+/// The custodian gate the real backend keeps: the wallet app's backend is its default custodian.
 fn custodian() -> bool {
     matches!(logos_rust_sdk::current_caller(), LogosCaller::Module { ref name, .. } if name == sim::APP)
 }
@@ -333,6 +337,10 @@ impl BitcoinWalletBackendModule for BitcoinWalletBackendModuleImpl {
         self.gated(|s, _, _| s.set_tor_use(&mode))
     }
 
+    fn set_local_sends(&self, via: String) -> String {
+        self.gated(|s, _, _| s.set_local_sends(&via))
+    }
+
     fn set_own_peers(&self, params_json: String) -> String {
         self.gated(|s, _, _| s.set_own_peers(&params_json))
     }
@@ -363,8 +371,12 @@ impl BitcoinWalletBackendModule for BitcoinWalletBackendModuleImpl {
         self.with(|s, _, _| s.list_sends())
     }
 
+    // The requester or a custodian, as the real gate (Sim::may_cancel).
     fn cancel_send(&self, request_id: String) -> String {
-        if requester().is_none() {
+        let Some(who) = requester() else { return NOT_AUTHORIZED.into() };
+        let custodian = custodian();
+        let admitted = self.sim.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.may_cancel(&request_id, &who, custodian));
+        if !admitted {
             return NOT_AUTHORIZED.into();
         }
         self.with(|s, now, ev| s.cancel_send(&request_id, now, ev))

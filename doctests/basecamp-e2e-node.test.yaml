@@ -22,7 +22,7 @@ sections:
           b manager 'github:logos-co/logos-signer-manager-module/bd5c84d21ced71246c4bf44d137aa1c597496fb0#install-portable'
           b keys 'github:logos-co/logos-evm-keystore-ui/e272145c61e537c01632f03120a6e70fc5d22a9b#install-portable'
           b signer 'github:logos-co/logos-evm-signer-ui/d3cf9bbb2381c2a703ce8ccdf83ec265ca693506#install-portable'
-          b backend 'github:logos-co/logos-bitcoin-wallet-backend/7ce6e503cd65116d39b536c67751fa7f1a889773#install-portable'
+          b backend 'github:logos-co/logos-bitcoin-wallet-backend/0df3b7ea3e4cc39a008396a562a9b6c921ed6d3b#install-portable'
           b core 'github:logos-co/logos-bitcoin-wallet-core-module/c356d2662d363554e35e49660b6badf05cf2c09f#install-portable'
           b chain 'github:logos-co/logos-bitcoin-wallet-core-module/c356d2662d363554e35e49660b6badf05cf2c09f#regtest-chain'
           b node 'github:logos-co/logos-bitcoin-node-module/56e4bda1c3e37df409e71177cf11ac1825dd488b#install-portable'

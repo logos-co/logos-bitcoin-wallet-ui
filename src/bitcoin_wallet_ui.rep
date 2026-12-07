@@ -61,6 +61,16 @@ class BitcoinWalletUi
     PROP(QString sendStatusJson="{}" READONLY)
     PROP(QString sendError="" READONLY)
 
+    // Asks to other apps, through intents_module: the newest of each kind, as { n, state, error?,
+    // key? }. n counts that kind's asks. state: asking, waiting (intents_module took it), refused
+    // (intents_module would not take it), ok, error or cancelled. key is the handle asked about.
+    PROP(QString accountsAskJson="{}" READONLY)
+    PROP(QString openAskJson="{}" READONLY)
+    PROP(QString unlockAskJson="{}" READONLY)
+    PROP(QString signingAskJson="{}" READONLY)
+    PROP(QString torAskJson="{}" READONLY)
+    PROP(QString nodeAskJson="{}" READONLY)
+
     // refresh() keeps lastError; clearAndRefresh() is the user-initiated one.
     SLOT(void refresh())
     SLOT(void clearAndRefresh())
@@ -132,4 +142,18 @@ class BitcoinWalletUi
     SLOT(void probeSource(QString sourceId))
     // The open wallet's public descriptors, returned for display only.
     SLOT(QString descriptors())
+
+    // ---- asks, each answered in its *AskJson; a newer ask of a kind withdraws the older ----
+    // evm.accounts.manage: the Keystore app, to create, restore or manage accounts.
+    SLOT(void askAccountsManage())
+    // wallets.unlock { openHandle }: the Signer app allows the open the backend asked for.
+    SLOT(void askOpenApproval(QString openHandle))
+    // wallets.unlock { seeds }: the Signer app unlocks these wallets, a JSON array of their ids.
+    SLOT(void askUnlockWallets(QString walletIdsJson))
+    // evm.signing.approve { handle }: the signer app shows the send's approval.
+    SLOT(void askSigningApproval(QString approvalHandle))
+    // tor.manage: the Tor app.
+    SLOT(void askTorManage())
+    // bitcoin.node.configure { network }: the Bitcoin Node app, on that network.
+    SLOT(void askNodeConfigure(QString network))
 }

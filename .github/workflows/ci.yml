@@ -94,7 +94,7 @@ jobs:
           printf '%s\n' 'LogosTextField { echoMode: TextInput.Password }' > /tmp/bad.qml
           grep -qE "$pat" /tmp/bad.qml || { echo "::error::the tripwire no longer finds a password field"; exit 1; }
           # Allow exactly the masked RPC service login; every other password field fails.
-          allowed='                        LogosTextField { id: rpcPass; objectName: "rpcPass"; Layout.fillWidth: true; placeholderText: "RPC password (optional)"; echoMode: TextInput.Password }'
+          allowed='                                meta: [ LogosTextField { id: rpcPass; objectName: "rpcPass"; Layout.fillWidth: true; placeholderText: "RPC password (optional)"; echoMode: TextInput.Password } ]'
           [ "$(grep -hFx "$allowed" qml/*.qml | wc -l)" -eq 1 ]
           if grep -hE "$pat" qml/*.qml | grep -vFx "$allowed"; then
             echo "::error::a password field above: wallets open in the keys app, and sends are approved in the signer app."
@@ -102,26 +102,38 @@ jobs:
           fi
           echo "ONLY_RPC_PASSWORD_FIELD"
 
+      - name: The view makes no intent call; its backend asks through intents_module
+        run: bash ci/no-qml-intents.sh qml
+
   qml:
-    name: qmllint, construct, states
+    name: qmllint, construct, states (design system ${{ matrix.ds }})
     environment: ${{ github.ref == 'refs/heads/master' && 'public-cache' || '' }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Basecamp master's, and Basecamp 0.4.0's, the oldest Basecamp the view supports.
+        ds: [basecamp-master, b632215a4d0574bbe98ce901d423709daf1de404]
     steps:
       - uses: actions/checkout@v4
         with:
           path: logos-bitcoin-wallet-ui
 
-      # The design system's source decides whether `import Logos.Controls` resolves.
-      - name: Find the design system Basecamp ships, and the logos-nix the builder pins
+      # The design system's source decides whether `import Logos.Controls` resolves: the one
+      # Basecamp master ships, and Basecamp 0.4.0's.
+      - name: Find the design-system revision, and the logos-nix the builder pins
         id: ds
         working-directory: logos-bitcoin-wallet-ui
         shell: bash
         run: |
           set -euo pipefail
           # The builder pins no design system; Basecamp's draws the view, so the gates use that one.
-          rev=$(curl -fsSL https://raw.githubusercontent.com/logos-co/logos-basecamp/master/flake.lock \
-                | jq -r '.nodes as $n | $n[$n[.root].inputs["logos-design-system"]].locked.rev')
-          [[ "$rev" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no design-system pin in Basecamp's flake.lock ($rev)"; exit 1; }
+          rev=${{ matrix.ds }}
+          if [ "$rev" = basecamp-master ]; then
+            rev=$(curl -fsSL https://raw.githubusercontent.com/logos-co/logos-basecamp/master/flake.lock \
+                  | jq -r '.nodes as $n | $n[$n[.root].inputs["logos-design-system"]].locked.rev')
+          fi
+          [[ "$rev" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no design-system revision ($rev)"; exit 1; }
           echo "rev=$rev" >> "$GITHUB_OUTPUT"
           # Qt comes from the logos-nix the builder pins, as in the build; never the runner's nixpkgs.
           nix=$(jq -r '.nodes as $n | ($n[.root].inputs["logos-module-builder"]) as $b
@@ -171,14 +183,18 @@ jobs:
               echo "::error::QML component errors above"; exit 1
             fi
             # `logos` is absent here, so its ReferenceError is the one expected; any other is a typo.
-            if grep "ReferenceError" /tmp/construct.log | grep -v "logos is not defined"; then
+            # ItemSizing is a C++ type of the design system (its tab bar measures tabs with it):
+            # Basecamp registers it, a checkout of the design system'"'"'s source cannot.
+            if grep "ReferenceError" /tmp/construct.log | grep -v "logos is not defined" \
+                 | grep -v "ReferenceError: ItemSizing is not defined"; then
               echo "::error::unexpected ReferenceError above"; exit 1
             fi
             # The sync labels, every send outcome and the activity rows, against a fake backend.
             run ci/states.qml 120 /tmp/states.log; status=$?
             cat /tmp/states.log
             grep -q "STATES-OK" /tmp/states.log || { echo "::error::state test failed (exit $status)"; exit 1; }
-            if grep -qE "Cannot assign|Unable to assign|TypeError|ReferenceError" /tmp/states.log; then
+            if grep -E "Cannot assign|Unable to assign|TypeError|ReferenceError" /tmp/states.log \
+                 | grep -qv "ReferenceError: ItemSizing is not defined"; then
               echo "::error::QML errors while driving the states"; exit 1
             fi'
 
